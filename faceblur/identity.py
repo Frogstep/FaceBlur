@@ -11,6 +11,7 @@ import numpy as np
 from tqdm import tqdm
 
 from .bytetrack import ByteTrack
+from .cancel import Cancelled  # noqa: F401  (re-exported)
 from .faces import FaceAnalyzer
 from .video_io import FrameReader, VideoInfo
 
@@ -43,10 +44,6 @@ class Detections:
         order = np.argsort(self.frame, kind="stable")
         bounds = np.searchsorted(self.frame[order], np.arange(self.num_frames + 1))
         return [order[bounds[i]:bounds[i + 1]] for i in range(self.num_frames)]
-
-
-class Cancelled(Exception):
-    pass
 
 
 def scan(info: VideoInfo, analyzer: FaceAnalyzer, cache: Path | None = None,

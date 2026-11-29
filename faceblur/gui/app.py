@@ -15,7 +15,7 @@ from pathlib import Path
 
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, QSettings, QSize, Qt, QTimer
-from PySide6.QtGui import (QAction, QActionGroup, QColor, QIcon, QKeySequence, QPainter, QPalette, QPen, QPixmap,
+from PySide6.QtGui import (QAction, QActionGroup, QColor, QIcon, QKeySequence, QPainter, QPen, QPixmap,
                            QPolygonF, QShortcut)
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog,
                                QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget,
@@ -30,70 +30,21 @@ from ..pipeline import Analysis, card_thumbnails, detections_cache, load_target_
 from ..project import Edit, Exclusion, Manual, Project
 from ..video_io import FrameGrabber, fit_crop, probe, turn_crop
 from . import i18n, splash
+from .common import PRIMARY_STYLE, VIDEO_EXTS, dark_theme, fmt_time, transport_icon, video_filter
 from .i18n import HELP_EN, LANGUAGES, tr, trn
 from .review_tab import ReviewPanel
 from .widgets import BLUR_COLOR, EXCLUDED_COLOR, KEEP_COLOR, OTHER_COLOR, Overlay, Timeline, VideoView
 from .workers import Player, Task
 
-VIDEO_EXTS = "*.mp4 *.mov *.mkv *.avi *.m4v *.webm *.mts *.m2ts *.wmv"
 _WINDOWS: list = []  # keeps the current main window alive across language switches
 
 
-# blue (same as the progress bars' highlight) only while it can be clicked
-PRIMARY_STYLE = (
-    "QPushButton { font-weight: bold; padding: 6px; }"
-    "QPushButton:enabled { background: #3d78dc; color: white; border: 1px solid #2f63bd; border-radius: 3px; }"
-    "QPushButton:enabled:hover { background: #4a86ea; }"
-    "QPushButton:enabled:pressed { background: #2f63bd; }")
 FACES_HINT = ("Click a face box to blur it or leave it visible. "
               "Drag a rectangle to blur an area the detector missed.")
 EDIT_HINT = ("Crop: drag the corners or edges of the frame (drag outside it to draw a new crop). "
              "Cut: split at the playhead (S) and remove the parts you don't need (Delete), or cut the "
              "start and end (I / O). Faces are only looked for in what is left.")
 ASPECTS = (("Free", 0.0), ("16:9", 16 / 9), ("9:16", 9 / 16), ("1:1", 1.0), ("4:3", 4 / 3), ("4:5", 4 / 5))
-
-
-def video_filter() -> str:
-    return f"{tr('Videos')} ({VIDEO_EXTS});;{tr('All files')} (*)"
-
-
-def fmt_time(seconds: float) -> str:
-    m, s = divmod(max(seconds, 0.0), 60)
-    return f"{int(m)}:{s:04.1f}"
-
-
-def _transport_icon(kind: str, color: QColor) -> QIcon:
-    """Player buttons drawn in one style: "play", "pause", "frame" (one frame
-    on: triangle and bar), "second" (one second on: two triangles and bar);
-    "back_..." is the mirror image."""
-    px = QPixmap(44, 44)  # drawn at 2x, shown at 22x22
-    px.fill(Qt.GlobalColor.transparent)
-    p = QPainter(px)
-    p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(color)
-    if kind.startswith("back_"):
-        kind = kind[5:]
-        p.translate(44, 0)
-        p.scale(-1, 1)
-
-    def tri(x0, x1):  # pointing right, from x0 to x1
-        p.drawPolygon(QPolygonF([QPointF(x0, 9), QPointF(x1, 22), QPointF(x0, 35)]))
-
-    if kind == "play":
-        tri(13, 35)
-    elif kind == "pause":
-        p.drawRoundedRect(QRectF(11, 9, 8, 26), 1.5, 1.5)
-        p.drawRoundedRect(QRectF(25, 9, 8, 26), 1.5, 1.5)
-    elif kind == "frame":
-        tri(11, 29)
-        p.drawRoundedRect(QRectF(29, 9, 5, 26), 1.5, 1.5)
-    elif kind == "second":
-        tri(5, 19)
-        tri(18, 32)
-        p.drawRoundedRect(QRectF(32, 9, 5, 26), 1.5, 1.5)
-    p.end()
-    return QIcon(px)
 
 
 def _turn_icon(clockwise: bool, color: QColor) -> QIcon:
@@ -196,11 +147,11 @@ class MainWindow(QMainWindow):
 
         bar = QHBoxLayout()
         icon_color = self.palette().buttonText().color()
-        self._play_icons = {k: _transport_icon(k, icon_color) for k in ("play", "pause")}
+        self._play_icons = {k: transport_icon(k, icon_color) for k in ("play", "pause")}
 
         def tbtn(kind, tip, fn):
             b = QToolButton()
-            b.setIcon(self._play_icons.get(kind) or _transport_icon(kind, icon_color))
+            b.setIcon(self._play_icons.get(kind) or transport_icon(kind, icon_color))
             b.setIconSize(QSize(22, 22))
             b.setToolTip(tr(tip))
             b.setMinimumSize(44, 36)
@@ -511,6 +462,14 @@ class MainWindow(QMainWindow):
             a.triggered.connect(fn)
             m.addAction(a)
         m.addSeparator()
+        # VideoCut: lossless cutting, a separate app in the same install
+        self.cut_src_action = QAction(tr("Cut the original in VideoCut…"), self)
+        self.cut_src_action.triggered.connect(lambda: self._open_in_videocut(output=False))
+        m.addAction(self.cut_src_action)
+        self.cut_out_action = QAction(tr("Cut the blurred video in VideoCut…"), self)
+        self.cut_out_action.triggered.connect(lambda: self._open_in_videocut(output=True))
+        m.addAction(self.cut_out_action)
+        m.addSeparator()
         self.rescan_action = QAction(tr("Detect faces again (discard cache)"), self)
         self.rescan_action.triggered.connect(self._rescan)
         m.addAction(self.rescan_action)
@@ -551,6 +510,9 @@ class MainWindow(QMainWindow):
         self.rescan_action.setEnabled(self.project is not None and not busy and not editing)
         self.reset_btn.setEnabled(self.project is not None and not busy)
         self.reset_action.setEnabled(self.project is not None and not busy)
+        self.cut_src_action.setEnabled(self.project is not None)
+        self.cut_out_action.setEnabled(self.project is not None and bool(self.project.output)
+                                       and Path(self.project.output).is_file() and not busy)
         out_ok = self.out_grabber is not None
         self.view_out.setEnabled(out_ok and not editing)
         if (not out_ok or editing) and self.view_out.isChecked():
@@ -1732,6 +1694,13 @@ class MainWindow(QMainWindow):
             self.view_out.setChecked(True)
         self.seek(int(it.data(Qt.ItemDataRole.UserRole)))
 
+    def _open_in_videocut(self, output: bool) -> None:
+        if self.project is None:
+            return
+        from ..videocut import launch
+
+        launch(self.project.output if output else self.project.video)
+
     def _help(self) -> None:
         QMessageBox.information(self, tr("How to use"), tr(HELP_EN))
 
@@ -1762,21 +1731,6 @@ class MainWindow(QMainWindow):
             win.open_path(path)
             win.tabs.setCurrentIndex(tab)
 
-def _dark(app: QApplication) -> None:
-    app.setStyle("Fusion")
-    pal = QPalette()
-    base, alt, text = QColor(37, 37, 40), QColor(45, 45, 50), QColor(225, 225, 225)
-    for role, c in ((QPalette.ColorRole.Window, base), (QPalette.ColorRole.WindowText, text),
-                    (QPalette.ColorRole.Base, QColor(28, 28, 30)), (QPalette.ColorRole.AlternateBase, alt),
-                    (QPalette.ColorRole.Text, text), (QPalette.ColorRole.Button, alt),
-                    (QPalette.ColorRole.ButtonText, text), (QPalette.ColorRole.ToolTipBase, alt),
-                    (QPalette.ColorRole.ToolTipText, text), (QPalette.ColorRole.Highlight, QColor(61, 120, 220)),
-                    (QPalette.ColorRole.HighlightedText, QColor(255, 255, 255))):
-        pal.setColor(role, c)
-    pal.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text, QColor(110, 110, 110))
-    pal.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.ButtonText, QColor(110, 110, 110))
-    app.setPalette(pal)
-
 
 def run(path: str | None = None) -> int:
     import torch  # noqa: F401  (load PyTorch's CUDA DLLs before onnxruntime's)
@@ -1784,7 +1738,7 @@ def run(path: str | None = None) -> int:
     app = QApplication.instance() or QApplication(sys.argv)
     app.setOrganizationName("FaceBlur")
     app.setApplicationName("FaceBlur")
-    _dark(app)
+    dark_theme(app)
     i18n.set_language(str(QSettings().value("language", i18n.system_language())))
     win = MainWindow()
     _WINDOWS[:] = [win]

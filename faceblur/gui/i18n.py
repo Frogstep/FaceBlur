@@ -194,6 +194,79 @@ _RU = {
     "Loading components…": "Загрузка компонентов…",
     "Opening the window…": "Открытие окна…",
 
+    # ---- VideoCut (faceblur/videocut) and opening it from FaceBlur
+    "Cut the original in VideoCut…": "Вырезать части оригинала в VideoCut…",
+    "Cut the blurred video in VideoCut…": "Вырезать части размытого видео в VideoCut…",
+    "&Open video…": "&Открыть видео…",
+    "Open video…": "Открыть видео…",
+    "Open video": "Открыть видео",
+    "&Export": "&Экспорт",
+    "Export": "Экспорт",
+    "Export  (Ctrl+E)": "Экспорт  (Ctrl+E)",
+    "Exporting": "Экспорт",
+    "Exporting…": "Экспорт…",
+    "Export cancelled.": "Экспорт отменён.",
+    "Finish or cancel the export first.": "Сначала дождитесь окончания экспорта или отмените его.",
+    "An export is running. Cancel it and quit?": "Идёт экспорт. Отменить его и выйти?",
+    "Cut": "Нарезка",
+    "Keep the whole video": "Оставить всё видео",
+    "Remove all splits and cuts": "Убрать все разрезы и удалённые части",
+    "Keeps {kept} of {total} ({parts}).": "Остаётся {kept} из {total} ({parts}).",
+    "The whole video ({total}). Split it and remove the parts you don't need.":
+        "Всё видео ({total}). Разрежьте его и удалите ненужные части.",
+    "Reading the keyframes…": "Чтение ключевых кадров…",
+    "Could not read the keyframes: ": "Не удалось прочитать ключевые кадры: ",
+    "Could not save the cuts: {e}": "Не удалось сохранить нарезку: {e}",
+    "The cuts saved for this video were restored.": "Нарезка, сохранённая для этого видео, восстановлена.",
+    "{n} of the parts start between keyframes, so the copy starts a little earlier: {s} s more in all "
+    "(shaded yellow).":
+        "Частей, которые начинаются между ключевыми кадрами: {n}. Их копия начинается чуть раньше: "
+        "всего на {s} с больше (отмечено жёлтым).",
+    "Keyframe ⇤": "Ключевой кадр ⇤",
+    "Keyframe ⇥": "Ключевой кадр ⇥",
+    "Go to the keyframe before the playhead (Ctrl+Left): a part that starts there is cut exactly":
+        "К ключевому кадру перед позицией (Ctrl+←): часть, которая начинается на нём, вырезается точно",
+    "Go to the next keyframe (Ctrl+Right)": "К следующему ключевому кадру (Ctrl+→)",
+    "keyframe": "ключевой кадр",
+    "no sound": "без звука",
+    "Same format, size and quality as the original: the video and sound are copied, not re-encoded.":
+        "Тот же формат, размер и качество, что у оригинала: видео и звук копируются без перекодирования.",
+    "Same format as the original": "Тот же формат, что у оригинала",
+    "Saved {name} ({size} MB).": "Сохранено: {name} ({size} МБ).",
+    "Show in folder": "Показать в папке",
+    "The folder {folder} does not exist.": "Папка {folder} не существует.",
+    "The output must have the same format as the original ({ext}): the video is copied, not converted.":
+        "Результат должен быть в том же формате, что и оригинал ({ext}): видео копируется, а не "
+        "преобразуется.",
+    "This file has no video frames.": "В этом файле нет кадров видео.",
+    "  ·  about {left} left": "  ·  осталось около {left}",
+    "Split at the playhead (S) and remove the parts you don't need (Delete), or cut the start and end "
+    "(I / O). Export joins the kept parts without re-encoding.":
+        "Разрежьте в позиции воспроизведения (S) и удалите ненужные части (Delete) или обрежьте начало и "
+        "конец (I / O). Экспорт соединяет оставшиеся части без перекодирования.",
+    "1. File > Open a video (or drop it on the window).\n\n"
+    "2. Mark what to keep: split the timeline at the playhead (S) and remove the parts you don't need "
+    "(Delete; again brings a part back), or cut everything before or after the playhead (I / O). "
+    "Ctrl+Z / Ctrl+Y undo and redo. Play skips the removed parts.\n\n"
+    "3. Export. The kept parts are joined into one file, copied as they are: no re-encoding, so the "
+    "quality, size and shape stay the same and it only takes as long as copying the file.\n\n"
+    "Without re-encoding a part can only start on a keyframe (the small ticks under the timeline), so "
+    "each part starts at the keyframe at or before where you marked it; the frames this adds are shaded "
+    "yellow. At the end of a part the last frame or two may be out of order.\n\n"
+    "Keys: Space play/pause, ←/→ frame, Shift+←/→ one second, Home/End.\n"
+    "The cuts are saved next to the video as .videocut.json, so the video opens with them next time.": (
+        "1. Файл > Открыть видео (или перетащите его в окно).\n\n"
+        "2. Отметьте, что оставить: разрежьте шкалу в позиции воспроизведения (S) и удалите ненужные части "
+        "(Delete; повторное нажатие возвращает часть) или обрежьте всё до или после позиции (I / O). "
+        "Ctrl+Z / Ctrl+Y — отменить и повторить. При воспроизведении удалённые части пропускаются.\n\n"
+        "3. Экспорт. Оставшиеся части соединяются в один файл и копируются как есть: без перекодирования, "
+        "поэтому качество, размер и пропорции не меняются, а занимает это не дольше копирования файла.\n\n"
+        "Без перекодирования часть может начинаться только с ключевого кадра (маленькие отметки под шкалой), "
+        "поэтому каждая часть начинается с ключевого кадра в отмеченном месте или перед ним; добавленные так "
+        "кадры отмечены жёлтым. В конце части последние один-два кадра могут идти не по порядку.\n\n"
+        "Клавиши: Пробел — воспроизведение/пауза, ←/→ — кадр, Shift+←/→ — секунда, Home/End.\n"
+        "Нарезка сохраняется рядом с видео как .videocut.json и восстанавливается при следующем открытии."),
+
     # ---- detection
     "Detecting faces": "Поиск лиц",
     "Detecting faces…": "Поиск лиц…",
@@ -418,6 +491,11 @@ _PLURALS = {
         "{n} face card": ("{n} карточка лица", "{n} карточки лица", "{n} карточек лица"),
         "{n} frame": ("{n} кадр", "{n} кадра", "{n} кадров"),
         "{n} part": ("{n} часть", "{n} части", "{n} частей"),
+        "{n} sound track": ("{n} звуковая дорожка", "{n} звуковые дорожки", "{n} звуковых дорожек"),
+        "{n} removed part is too short to remove without re-encoding: it stays in.": (
+            "{n} удалённая часть слишком коротка, чтобы убрать её без перекодирования: она останется.",
+            "{n} удалённые части слишком коротки, чтобы убрать их без перекодирования: они останутся.",
+            "{n} удалённых частей слишком коротки, чтобы убрать их без перекодирования: они останутся."),
         "{n} of {total} faces will be blurred": ("Размыть {n} лицо из {total}", "Размыть {n} лица из {total}",
                                                 "Размыть {n} лиц из {total}"),
         "<b>{n}</b> of {total} faces will be blurred.": ("Размыть <b>{n}</b> лицо из {total}.",

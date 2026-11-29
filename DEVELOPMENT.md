@@ -16,6 +16,13 @@ in the same place within a second are joined into one track, so short gaps stay 
 Weak detections that belong to no card (very dark, blurred, turned away) are blurred only
 where a blurred face was within the last or next second.
 
+**VideoCut** (`faceblur/videocut`, `python -m faceblur.videocut`) is a second desktop app
+for lossless cutting. It shares the cut model (`edit.py`), video access (`video_io.py`),
+widgets, workers, look (`gui/common.py`) and translations with FaceBlur, and does the
+cutting in `cutter.py`: each kept part is copied with `-c copy` from the keyframe at or before
+its start, then the parts are joined with the concat demuxer. It must not import the face
+pipeline (torch, cv2, onnxruntime), so it starts quickly; `tests/test_cutter.py` checks that.
+
 Projects from earlier versions, which labeled faces as a person, load with the faces
 labeled as a person blurred and every other face (someone else, not a face, no label) not.
 

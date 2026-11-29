@@ -347,6 +347,8 @@ class Timeline(QWidget):
         self.flags: list[int] = []
         self.parts: list | None = None  # cut & crop: [start, end, removed] per part of the source
         self.preview: tuple[int, int] | None = None  # frames (first, last) a drawn box would cover
+        self.keyframes: list[int] = []  # VideoCut: keyframes, ticked under the parts
+        self.snaps: list[tuple[int, int]] = []  # VideoCut: (copy starts, part starts) per moved start
         self._cache_key = None
         self._cache: list[np.ndarray] = []
 
@@ -355,6 +357,14 @@ class Timeline(QWidget):
         self.parts = [tuple(p) for p in parts] if parts is not None else None
         self.setMinimumHeight(40 if parts is not None else 22 + 10 * max(1, len(self.tracks)))
         self.updateGeometry()
+        self.update()
+
+    def set_keyframes(self, frames: list[int], snaps: list[tuple[int, int]] | None = None) -> None:
+        """Lossless cutting (VideoCut): tick the keyframes, and shade the frames
+        before a part's start that are copied with it because the copy has to
+        begin on a keyframe."""
+        self.keyframes = list(frames)
+        self.snaps = list(snaps or [])
         self.update()
 
     def sizeHint(self) -> QSize:
@@ -472,6 +482,16 @@ class Timeline(QWidget):
         for a, _, _ in self.parts[1:]:
             x = int(self._x(a))
             p.drawLine(x, top - 4, x, top + h + 2)
+        for f, a in self.snaps:  # copied along with the part (it starts on the keyframe before)
+            x1 = int(self._x(f))
+            r = QRectF(x1, top, max(int(self._x(a)) - x1, 1), h)
+            p.fillRect(r, QColor(255, 212, 0, 70))
+        if self.keyframes and len(self.keyframes) <= self.width() / 3:  # skip when they would be a solid band
+            p.setPen(QPen(QColor(235, 235, 245), 1))
+            y = top + h
+            for f in self.keyframes:
+                x = int(self._x(f))
+                p.drawLine(x, y - 6, x, self.height())
         if current is not None:  # the part Delete / Restore act on
             p.setPen(QPen(QColor(255, 255, 255, 200), 1.5, Qt.PenStyle.DashLine))
             p.setBrush(Qt.BrushStyle.NoBrush)

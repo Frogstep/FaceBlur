@@ -104,6 +104,7 @@ echo.
 ".venv\Scripts\python.exe" -m faceblur.setup_models --check
 echo.
 echo Done. Start FaceBlur with FaceBlur.bat (or drag a video onto it).
+echo For lossless cutting of a video, start VideoCut.bat.
 pause
 exit /b 0
 

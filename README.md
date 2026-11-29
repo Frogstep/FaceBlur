@@ -93,6 +93,32 @@ Home/End.
 
 The language is under **Language**, and the installed version under **Help**.
 
+## Cutting a video without re-encoding (VideoCut)
+
+VideoCut is a second, small app in the same install for keeping only the parts of a video you
+want, for example before or after blurring it. The video and sound are copied as they are,
+so nothing is re-encoded: the quality, size and shape stay the same, and exporting takes about
+as long as copying the file.
+
+1. Start **`VideoCut.bat`** (Windows) or **`./VideoCut.sh`** (Linux), or drag a video onto
+   `VideoCut.bat`. In FaceBlur, **File › Cut the original in VideoCut…** or **Cut the blurred
+   video in VideoCut…** opens the current video there.
+2. Mark the parts to keep with the same tools and keys as FaceBlur's cut & crop: **S** splits
+   at the playhead, **Delete** removes the part under the playhead (or brings it back), **I** / **O**
+   cut everything before / after the playhead, Ctrl+Z / Ctrl+Y undo and redo. Play skips the
+   removed parts.
+3. Click **Export** (Ctrl+E). The kept parts are joined into `<video>.cut.<ext>` next to the
+   original, in the same format.
+
+Without re-encoding, a part can only start on a **keyframe** (the small ticks under the
+timeline; Ctrl+←/→ jumps to them). So each part starts at the keyframe at or before where you
+marked it, and the frames this adds are shaded yellow. A removed part that is shorter than
+that distance can't be removed and stays in; VideoCut says so. At the end of a part the last
+frame or two may be out of order (B-frames). Sound and picture stay in sync.
+
+The cuts are saved next to the video as `<video>.videocut.json`, so the video opens with them
+next time.
+
 ## Using it from your phone (web app)
 
 Start **`FaceBlurServer.bat`** (Windows) or **`./FaceBlur.sh serve`** (Linux) on the PC. It

@@ -10,7 +10,7 @@ import traceback
 import numpy as np
 from PySide6.QtCore import QThread, Signal
 
-from ..identity import Cancelled
+from ..cancel import Cancelled
 
 
 class Task(QThread):

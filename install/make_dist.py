@@ -4,7 +4,7 @@
   .venv\\Scripts\\python install\\make_dist.py --lock   regenerate install\\requirements-*.txt first
 
 On the other PC: unzip, run install.bat (Windows) or ./install.sh (Linux), then
-FaceBlur.bat or ./FaceBlur.sh.
+FaceBlur.bat or ./FaceBlur.sh (VideoCut.bat or ./VideoCut.sh for lossless cutting).
 
 publish.bat (install/publish.py) builds the same zip with a version number written into
 faceblur/_version.py and uploads it as a GitHub release; update.bat / ./update.sh on the
@@ -30,8 +30,8 @@ INSTALL = ROOT / "install"
 PLATFORMS = {"windows": "windows", "linux": "x86_64-manylinux_2_34"}  # uv --python-platform
 ONNXRUNTIME = {"gpu": "onnxruntime-gpu==1.32.0", "cpu": "onnxruntime==1.32.0"}
 LOCKS = [f"install/requirements-{p}-{v}.txt" for p in PLATFORMS for v in ONNXRUNTIME]
-SCRIPTS = ["install.bat", "FaceBlur.bat", "FaceBlurServer.bat", "update.bat",
-           "install.sh", "FaceBlur.sh", "update.sh"]
+SCRIPTS = ["install.bat", "FaceBlur.bat", "FaceBlurServer.bat", "VideoCut.bat", "update.bat",
+           "install.sh", "FaceBlur.sh", "VideoCut.sh", "update.sh"]
 FILES = SCRIPTS + ["README.md", "DEVELOPMENT.md", "LICENSE", "install/update.py"] + LOCKS
 VERSION_FILE = ROOT / "faceblur" / "_version.py"  # only inside published zips
 # SHA-256 of what the locks were made from, so publish.py notices requirements.in

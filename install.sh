@@ -144,6 +144,7 @@ echo
 if .venv/bin/python -m faceblur.setup_models --check; then
     echo
     echo "Done. Start FaceBlur with ./FaceBlur.sh (optionally followed by a video)."
+    echo "For lossless cutting of a video, start ./VideoCut.sh."
 else
     echo
     echo "Installed, but fix the problems listed above before starting ./FaceBlur.sh."
