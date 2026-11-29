@@ -189,6 +189,11 @@ _RU = {
     "Output video": "Выходное видео",
     "MP4 video": "Видео MP4",
 
+    # ---- startup
+    "Starting…": "Запуск…",
+    "Loading components…": "Загрузка компонентов…",
+    "Opening the window…": "Открытие окна…",
+
     # ---- detection
     "Detecting faces": "Поиск лиц",
     "Detecting faces…": "Поиск лиц…",
