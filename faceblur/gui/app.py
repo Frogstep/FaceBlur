@@ -29,7 +29,7 @@ from ..identity import Cancelled  # noqa: F401  (re-exported for workers)
 from ..pipeline import Analysis, card_thumbnails, detections_cache, load_target_refs, render, safety_check, workdir
 from ..project import Edit, Exclusion, Manual, Project
 from ..video_io import FrameGrabber, fit_crop, probe, turn_crop
-from . import i18n
+from . import i18n, splash
 from .i18n import HELP_EN, LANGUAGES, tr, trn
 from .review_tab import ReviewPanel
 from .widgets import BLUR_COLOR, EXCLUDED_COLOR, KEEP_COLOR, OTHER_COLOR, Overlay, Timeline, VideoView
@@ -1789,6 +1789,7 @@ def run(path: str | None = None) -> int:
     win = MainWindow()
     _WINDOWS[:] = [win]
     win.show()
+    splash.finish()
     if path:
         QTimer.singleShot(0, lambda: win.open_path(path))
     return app.exec()
