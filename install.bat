@@ -105,6 +105,7 @@ echo.
 echo.
 echo Done. Start FaceBlur with FaceBlur.bat (or drag a video onto it).
 echo For lossless cutting of a video, start VideoCut.bat.
+echo To replace a video's sound with a better recording, start SoundSync.bat.
 pause
 exit /b 0
 

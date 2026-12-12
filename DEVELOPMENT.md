@@ -23,6 +23,18 @@ cutting in `cutter.py`: each kept part is copied with `-c copy` from the keyfram
 its start, then the parts are joined with the concat demuxer. It must not import the face
 pipeline (torch, cv2, onnxruntime), so it starts quickly; `tests/test_cutter.py` checks that.
 
+**SoundSync** (`faceblur/soundsync`, `python -m faceblur.soundsync`) is a third desktop app:
+it puts a separate recorder's sound under videos. The work is in `audiosync.py` (no Qt):
+both sounds are decoded to 8 kHz mono; onset curves (rises in loudness in four bands, 200 a
+second) are cross-correlated over the whole recording to find each video to a few ms; then
+GCC-PHAT in 6 s windows along the video gives sub-millisecond offsets, and a line with one
+intercept per video and a common slope through them gives the clock drift. Export renders
+the new sound in NumPy (the recording interpolated for the drift, the camera's sound where
+the recording does not reach, gain, a look-ahead limiter), writes a WAV and muxes it with
+`-c:v copy` and AAC. The window (`soundsync/app.py`) plays the preview through Qt
+Multimedia (`soundsync/audio_out.py`), and the `Player` follows the sound card's clock.
+Like VideoCut it must not import the face pipeline; `tests/test_audiosync.py` checks that.
+
 Projects from earlier versions, which labeled faces as a person, load with the faces
 labeled as a person blurred and every other face (someone else, not a face, no label) not.
 

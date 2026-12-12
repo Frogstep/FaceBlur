@@ -469,6 +469,10 @@ class MainWindow(QMainWindow):
         self.cut_out_action = QAction(tr("Cut the blurred video in VideoCut…"), self)
         self.cut_out_action.triggered.connect(lambda: self._open_in_videocut(output=True))
         m.addAction(self.cut_out_action)
+        # SoundSync: replace the sound with a better recording, a separate app in the same install
+        self.sound_action = QAction(tr("Replace the sound (SoundSync)…"), self)
+        self.sound_action.triggered.connect(self._open_in_soundsync)
+        m.addAction(self.sound_action)
         m.addSeparator()
         self.rescan_action = QAction(tr("Detect faces again (discard cache)"), self)
         self.rescan_action.triggered.connect(self._rescan)
@@ -511,6 +515,7 @@ class MainWindow(QMainWindow):
         self.reset_btn.setEnabled(self.project is not None and not busy)
         self.reset_action.setEnabled(self.project is not None and not busy)
         self.cut_src_action.setEnabled(self.project is not None)
+        self.sound_action.setEnabled(self.project is not None and not busy)
         self.cut_out_action.setEnabled(self.project is not None and bool(self.project.output)
                                        and Path(self.project.output).is_file() and not busy)
         out_ok = self.out_grabber is not None
@@ -1700,6 +1705,15 @@ class MainWindow(QMainWindow):
         from ..videocut import launch
 
         launch(self.project.output if output else self.project.video)
+
+    def _open_in_soundsync(self) -> None:
+        """The blurred video when it has been made, else the original."""
+        if self.project is None:
+            return
+        from ..soundsync import launch
+
+        out = self.project.output
+        launch(out if out and Path(out).is_file() else self.project.video)
 
     def _help(self) -> None:
         QMessageBox.information(self, tr("How to use"), tr(HELP_EN))
