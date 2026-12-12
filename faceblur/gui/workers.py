@@ -49,10 +49,13 @@ class Player(QThread):
 
     tick = Signal()  # a new frame is available in `latest`
 
-    def __init__(self, info, start: int, parent=None):
+    def __init__(self, info, start: int, parent=None, clock=None):
+        """clock(): seconds played since the start (e.g. the sound card's
+        position, so the picture follows the sound); None = the wall clock."""
         super().__init__(parent)
         self.info = info
         self.start_frame = start
+        self._clock = clock
         self._stop = threading.Event()
         self._lock = threading.Lock()
         self._latest = None
@@ -72,12 +75,16 @@ class Player(QThread):
 
         period = 1.0 / self.info.fps_float
         t0 = time.perf_counter()
+        clock = self._clock or (lambda: time.perf_counter() - t0)
         for k, img in enumerate(FrameReader(self.info, hwaccel=False, start_frame=self.start_frame)):
+            # show frame k when the clock reaches it (a frame that is late is shown at once)
+            while not self._stop.is_set():
+                delay = k * period - clock()
+                if delay <= 0:
+                    break
+                time.sleep(min(delay, 0.02))
             if self._stop.is_set():
                 return
             with self._lock:
                 self._latest = (self.start_frame + k, np.array(img))
             self.tick.emit()
-            delay = t0 + (k + 1) * period - time.perf_counter()
-            if delay > 0:
-                time.sleep(delay)

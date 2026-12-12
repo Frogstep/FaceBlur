@@ -243,6 +243,9 @@ class CutWindow(QMainWindow):
         self.export_action.setShortcut(QKeySequence("Ctrl+E"))
         self.export_action.triggered.connect(self.start_export)
         m.addAction(self.export_action)
+        self.sound_action = QAction(tr("Replace the sound (SoundSync)…"), self)
+        self.sound_action.triggered.connect(self._open_in_soundsync)
+        m.addAction(self.sound_action)
         m.addSeparator()
         a = QAction(tr("E&xit"), self)
         a.triggered.connect(self.close)
@@ -276,6 +279,17 @@ class CutWindow(QMainWindow):
         self.redo_btn.setEnabled(bool(self._redo) and not busy)
         self.reset_btn.setEnabled(ready and not busy and self.cuts is not None and len(self.cuts.parts) > 1)
         self.out_edit.setEnabled(ready and not busy)
+        self.sound_action.setEnabled(ready)
+
+    def _open_in_soundsync(self) -> None:
+        """The cut video when it has been exported, else the open one."""
+        if self.info is None:
+            return
+        from ..soundsync import launch
+
+        out = getattr(self, "_last_output", None)  # (of this video: it is the output file shown)
+        cut = out is not None and out.exists() and out == Path(self.out_edit.text().strip())
+        launch(out if cut else self.info.path)
 
     def _fit_to_screen(self) -> None:
         saved = QSettings().value("geometry")

@@ -119,6 +119,41 @@ frame or two may be out of order (B-frames). Sound and picture stay in sync.
 The cuts are saved next to the video as `<video>.videocut.json`, so the video opens with them
 next time.
 
+## Replacing the sound with a better recording (SoundSync)
+
+SoundSync is a third app in the same install, for a camera with a bad microphone and a
+separate sound recorder. It finds where each video lies in the recording and makes a copy of
+the video with the recorder's sound under it. The video itself is copied, not re-encoded.
+
+1. Start **`SoundSync.bat`** (Windows) or **`./SoundSync.sh`** (Linux), or drag the recording
+   and the videos onto `SoundSync.bat`. In FaceBlur and VideoCut, **File › Replace the sound
+   (SoundSync)…** opens the current video there.
+2. **Add recording…**: the recorder's file. If the recorder split a long recording into several
+   files, add them all: they are played one after another.
+3. **Add videos…**: one or more. A camera that splits a long video into parts, or separate
+   takes: each video is found on its own.
+4. SoundSync compares each video's own sound with the recording and finds the video's place
+   in it, to a fraction of a millisecond. It also measures how fast the two devices' clocks
+   drift apart (a few seconds a day is common) and corrects that; **Sync** says how much.
+   Where the recording does not reach (it started late or stopped early), the camera's own
+   sound is used, and SoundSync says for which part.
+5. Check: play the video (Space) and listen. **A** switches between the new sound and the
+   camera's. The two lanes under the video show both sounds on one time scale; zoom in with
+   the mouse wheel to see claps and words line up. To move the sound, drag the lower lane,
+   use the buttons under it (keys **,** **.** for 1 ms, **[** **]** for 10 ms) or type where the
+   video starts in the recording. With **All videos together** a nudge moves every video's
+   sound.
+6. **Volume:** raise it with the slider (**Auto** picks a level). A limiter turns the loud peaks
+   down smoothly, so a louder sound does not crackle. **Stereo:** for a recorder with a
+   different microphone on each channel, pick one (the output is mono).
+7. Click **Export** (Ctrl+E). Each video gets a new file next to it (or in the folder you
+   choose), `<video>.sound.mp4`: the video copied, the new sound AAC 128 kbps mono. Choose
+   whether the camera's sound is replaced or kept as a second track. **Open in VideoCut**
+   opens the new file to cut it.
+
+The place found for each video is saved next to it as `<video>.soundsync.json`, so it opens the
+same way next time; **Find again** compares the sounds again.
+
 ## Using it from your phone (web app)
 
 Start **`FaceBlurServer.bat`** (Windows) or **`./FaceBlur.sh serve`** (Linux) on the PC. It

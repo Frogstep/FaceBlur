@@ -65,6 +65,26 @@ HELP_EN = (
     "Keys: Space play/pause, ←/→ frame, Shift+←/→ one second, Home/End.\n"
     "The project (faces to blur, settings, corrections) is saved next to the video as .faceblur.json.")
 
+HELP_SOUNDSYNC = (  # SoundSync's Help > How to use
+    "1. Add the recording: the audio file from the better recorder (several files if the recorder split a long "
+    "recording; they are played one after another).\n\n"
+    "2. Add the videos: one or more (a camera that splits long videos into parts, or separate takes). Files "
+    "can also be dropped on the window.\n\n"
+    "3. SoundSync compares each video's own sound with the recording and finds where the video lies in it, to "
+    "a fraction of a millisecond. It also measures how fast the two devices' clocks drift apart and corrects "
+    "that. Where the recording does not reach (it started late or stopped early), the camera's own sound is "
+    "used.\n\n"
+    "4. Check: play the video (Space) and listen. A switches between the new sound and the camera's sound. "
+    "The lanes under the video show both sounds on one time scale: zoom in with the mouse wheel to see claps "
+    "and words line up. To move the sound, drag the lower lane, use the nudge buttons (, . for 1 ms, [ ] for "
+    "10 ms) or type where the video starts in the recording.\n\n"
+    "5. Volume: raise it with the slider (Auto picks a level). A limiter turns the loud peaks down, so they "
+    "do not crackle.\n\n"
+    "6. Export makes one file per video next to it (or in the folder you choose): <video>.sound.mp4. The video "
+    "is copied, not re-encoded; the new sound is AAC 128 kbps mono. The camera's sound can be kept as a "
+    "second track.\n\n"
+    "The place found for each video is saved next to it as .soundsync.json, so it opens the same way next time.")
+
 _RU = {
     # ---- transport / video side
     "Cancel": "Отмена",
@@ -462,6 +482,149 @@ _RU = {
     "Could not delete everything:": "Не удалось удалить всё:",
     "Project reset: {name} is open as a new video.": "Проект сброшен: {name} открыто как новое видео.",
 
+    # ---- SoundSync
+    "Replace the sound (SoundSync)…": "Заменить звук (SoundSync)…",
+    "Add the recording and the videos: where each video lies in the recording is found by comparing the "
+    "sounds. Listen to check it (A switches between the new and the camera's sound), nudge it if needed, "
+    "then export.":
+        "Добавьте запись и видео: место каждого видео в записи находится сравнением звука. Послушайте, чтобы "
+        "проверить (A переключает новый звук и звук камеры), при необходимости сдвиньте звук, затем экспортируйте.",
+    "Sound files": "Звуковые файлы",
+    "Camera": "Камера",
+    "Recording": "Запись",
+    "Switch between the new sound and the camera's own sound (A)": "Переключить новый звук и собственный звук камеры (A)",
+    "Zoom in": "Крупнее",
+    "Zoom the sound lanes in around the playhead (mouse wheel over the lanes)":
+        "Увеличить звуковые дорожки вокруг позиции воспроизведения (колесо мыши над дорожками)",
+    "Whole video": "Всё видео",
+    "Move the sound:": "Сдвиг звука:",
+    "◀ 1 frame": "◀ 1 кадр",
+    "1 frame ▶": "1 кадр ▶",
+    "Sound one frame earlier": "Звук на один кадр раньше",
+    "Sound one frame later": "Звук на один кадр позже",
+    "Sound 10 ms earlier ([)": "Звук на 10 мс раньше ([)",
+    "Sound 1 ms earlier (,)": "Звук на 1 мс раньше (,)",
+    "Sound 1 ms later (.)": "Звук на 1 мс позже (.)",
+    "Sound 10 ms later (])": "Звук на 10 мс позже (])",
+    "How far the sound was moved from where it was found (+ = later, − = earlier)":
+        "Насколько звук сдвинут от найденного места (+ = позже, − = раньше)",
+    "Back to found": "Как было найдено",
+    "Put the sound back where it was found": "Вернуть звук на найденное место",
+    "All videos together": "Все видео вместе",
+    "Move the sound of every video by the same amount (e.g. when the camera's sound is always a little late)":
+        "Сдвигать звук всех видео на одну величину (например, когда звук камеры всегда немного опаздывает)",
+    "No recording yet.": "Записи пока нет.",
+    "Add recording…": "Добавить запись…",
+    "Add recording": "Добавить запись",
+    "Add &recording…": "Добавить &запись…",
+    "The sound file(s) from the better recorder": "Звуковой файл (или файлы) с лучшего рекордера",
+    "Clear": "Убрать",
+    "Stereo:": "Стерео:",
+    "Both channels mixed": "Оба канала вместе",
+    "Left channel only": "Только левый канал",
+    "Right channel only": "Только правый канал",
+    "The output is mono. For a recorder with a different microphone on each channel, pick the better one.":
+        "Результат — моно. Если у рекордера на каждом канале свой микрофон, выберите лучший.",
+    "Add videos…": "Добавить видео…",
+    "Add videos": "Добавить видео",
+    "Add &videos…": "Добавить &видео…",
+    "Remove": "Убрать",
+    "Take the selected video off the list": "Убрать выбранное видео из списка",
+    "Sync": "Синхронизация",
+    "Starts in the recording at": "Начало в записи:",
+    "Where the selected video's first frame is in the recording. Type a place to put the sound there by hand.":
+        "Где в записи находится первый кадр выбранного видео. Введите место, чтобы поставить звук туда вручную.",
+    "Correct the clock drift": "Исправлять расхождение часов",
+    "Find again": "Найти заново",
+    "Compare the sounds again and forget the nudges": "Сравнить звук заново и забыть ручные сдвиги",
+    "Volume": "Громкость",
+    "Auto": "Авто",
+    "Pick a volume from how loud the recording is": "Подобрать громкость по тому, насколько громкая запись",
+    "Loud peaks are turned down smoothly (limiter), so raising the volume does not crackle.":
+        "Громкие пики плавно приглушаются (лимитер), поэтому прибавка громкости не даёт треска.",
+    "Replace the camera's sound": "Заменить звук камеры",
+    "Keep the camera's sound as a second track": "Оставить звук камеры второй дорожкой",
+    "Next to each video": "Рядом с каждым видео",
+    "Folder for the new files (empty: next to each video)": "Папка для новых файлов (пусто — рядом с каждым видео)",
+    "Folder for the new files": "Папка для новых файлов",
+    "Choose the folder": "Выбрать папку",
+    "One new file per video, <name>.sound.mp4: the video is copied (no quality loss), the new sound is AAC "
+    "128 kbps mono.":
+        "Новый файл для каждого видео, <имя>.sound.mp4: видео копируется (без потери качества), новый звук — "
+        "AAC 128 кбит/с моно.",
+    "Open in VideoCut": "Открыть в VideoCut",
+    "Open the selected video's new file in VideoCut, to cut it": "Открыть новый файл выбранного видео в VideoCut, чтобы обрезать его",
+    "Open the new file in VideoCut": "Открыть новый файл в VideoCut",
+    "Finish or cancel the current job first.": "Сначала дождитесь окончания текущей задачи или отмените её.",
+    "This file has no sound.": "В этом файле нет звука.",
+    "Could not read how long this file is.": "Не удалось узнать длительность файла.",
+    "{n} files, {total} in all, played one after another.": "Файлов: {n}, всего {total}, идут один за другим.",
+    "The places saved for these videos were restored.": "Сохранённые места для этих видео восстановлены.",
+    "Reading the recording": "Чтение записи",
+    "Reading the videos' sound": "Чтение звука видео",
+    "Reading the sound": "Чтение звука",
+    "Matching": "Поиск места",
+    "Preparing the sound": "Подготовка звука",
+    "Comparing the sounds…": "Сравнение звука…",
+    "Clock drift found and corrected (see Sync).": "Найдено и исправлено расхождение часов (см. «Синхронизация»).",
+    "Cancelled.": "Отменено.",
+    "at {t}": "с {t}",
+    "(partly no recording)": "(частично без записи)",
+    "Found by its sound ({k} of {n} checks agree).": "Найдено по звуку (совпадают {k} проверок из {n}).",
+    "Found, but not for sure ({k} of {n} checks agree): check it by ear.":
+        "Найдено, но не наверняка (совпадают {k} проверок из {n}): проверьте на слух.",
+    "Not found by its sound: placed right after the previous video, or by the files' times. Check it.":
+        "По звуку не найдено: поставлено сразу после предыдущего видео или по времени файлов. Проверьте.",
+    "Not found. Drag the recording lane or type where the video starts in the recording.":
+        "Не найдено. Перетащите дорожку записи или введите, где в записи начинается видео.",
+    "Placed by hand.": "Поставлено вручную.",
+    "Add the recording.": "Добавьте запись.",
+    "Starts at {t} in the recording.": "Начинается в записи с {t}.",
+    "Moved by hand: {ms} ms.": "Сдвинуто вручную: {ms} мс.",
+    "No recording for {a}–{b}: the camera's sound is used there.": "Нет записи для {a}–{b}: там используется звук камеры.",
+    "⚠ Overlaps the previous video by {s} s in the recording: check the order of the videos or the place found.":
+        "⚠ Перекрывается с предыдущим видео на {s} с в записи: проверьте порядок видео или найденное место.",
+    "Follows the previous video without a break.": "Идёт сразу за предыдущим видео, без перерыва.",
+    "Starts {t} after the previous video ends.": "Начинается через {t} после конца предыдущего видео.",
+    "No clock drift between the devices.": "Часы устройств не расходятся.",
+    "The recorder's clock runs {ppm} ppm {way} than the camera's: {ms} ms over this video.":
+        "Часы рекордера идут на {ppm} ppm {way}, чем у камеры: {ms} мс за это видео.",
+    "faster": "быстрее",
+    "slower": "медленнее",
+    "Corrected.": "Исправлено.",
+    "Not corrected.": "Не исправлено.",
+    "Hearing: camera (A)": "Слышно: камера (A)",
+    "Hearing: new sound (A)": "Слышно: новый звук (A)",
+    "Preparing the sound…": "Подготовка звука…",
+    "Could not prepare the sound: ": "Не удалось подготовить звук: ",
+    "These videos were not found by their sound, so their new sound may be out of place:\n{names}\n\n"
+    "Export anyway?":
+        "Эти видео не найдены по звуку, поэтому новый звук может стоять не на месте:\n{names}\n\n"
+        "Всё равно экспортировать?",
+    "These files exist:\n{names}\n\nOverwrite them?": "Эти файлы уже есть:\n{names}\n\nПерезаписать их?",
+    "Partly with the camera's sound (no recording there): {names}": "Частично со звуком камеры (там нет записи): {names}",
+    "Could not save the places found: {e}": "Не удалось сохранить найденные места: {e}",
+    HELP_SOUNDSYNC: (
+        "1. Добавьте запись: звуковой файл с лучшего рекордера (несколько файлов, если рекордер разбил длинную "
+        "запись; они идут один за другим).\n\n"
+        "2. Добавьте видео: одно или несколько (камера, которая делит длинное видео на части, или отдельные "
+        "дубли). Файлы можно и перетащить на окно.\n\n"
+        "3. SoundSync сравнивает собственный звук каждого видео с записью и находит, где видео в ней лежит, с "
+        "точностью до долей миллисекунды. Он также измеряет, насколько расходятся часы двух устройств, и "
+        "исправляет это. Там, где записи нет (она началась позже или закончилась раньше), используется "
+        "собственный звук камеры.\n\n"
+        "4. Проверка: включите видео (Пробел) и слушайте. A переключает новый звук и звук камеры. Дорожки под "
+        "видео показывают оба звука на одной шкале времени: увеличьте колесом мыши, чтобы увидеть, как совпадают "
+        "хлопки и слова. Чтобы сдвинуть звук, перетащите нижнюю дорожку, нажимайте кнопки сдвига (, . — 1 мс, "
+        "[ ] — 10 мс) или введите, где видео начинается в записи.\n\n"
+        "5. Громкость: прибавьте ползунком («Авто» подбирает уровень). Лимитер приглушает громкие пики, чтобы "
+        "они не трещали.\n\n"
+        "6. Экспорт создаёт по файлу на каждое видео рядом с ним (или в выбранной папке): <видео>.sound.mp4. "
+        "Видео копируется без перекодирования; новый звук — AAC 128 кбит/с моно. Звук камеры можно оставить "
+        "второй дорожкой.\n\n"
+        "Найденное место для каждого видео сохраняется рядом с ним как .soundsync.json, поэтому в следующий раз "
+        "оно откроется так же."),
+
     # ---- help
     HELP_EN: (
         "1. Файл > Открыть видео. До поиска лиц видео можно обрезать: потяните за углы кадра, чтобы "
@@ -501,6 +664,20 @@ _PLURALS = {
         "<b>{n}</b> of {total} faces will be blurred.": ("Размыть <b>{n}</b> лицо из {total}.",
                                                        "Размыть <b>{n}</b> лица из {total}.",
                                                        "Размыть <b>{n}</b> лиц из {total}."),
+        "{n} video found.": ("Найдено {n} видео.", "Найдено {n} видео.", "Найдено {n} видео."),
+        "{n} video found, but not for sure: check it.": (
+            "{n} видео найдено, но не наверняка: проверьте его.",
+            "{n} видео найдены, но не наверняка: проверьте их.",
+            "{n} видео найдены, но не наверняка: проверьте их."),
+        "{n} video could not be found by its sound and was placed by guess: check it.": (
+            "{n} видео не найдено по звуку и поставлено наугад: проверьте его.",
+            "{n} видео не найдены по звуку и поставлены наугад: проверьте их.",
+            "{n} видео не найдены по звуку и поставлены наугад: проверьте их."),
+        "{n} video was not found: place it by hand.": (
+            "{n} видео не найдено: поставьте его вручную.",
+            "{n} видео не найдены: поставьте их вручную.",
+            "{n} видео не найдены: поставьте их вручную."),
+        "Saved {n} file:": ("Сохранён {n} файл:", "Сохранено {n} файла:", "Сохранено {n} файлов:"),
         "Plus {n} drawn area.": ("Плюс {n} нарисованная область.", "Плюс {n} нарисованные области.",
                                  "Плюс {n} нарисованных областей."),
     },
