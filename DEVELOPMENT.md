@@ -25,10 +25,12 @@ pipeline (torch, cv2, onnxruntime), so it starts quickly; `tests/test_cutter.py`
 
 **SoundSync** (`faceblur/soundsync`, `python -m faceblur.soundsync`) is a third desktop app:
 it puts a separate recorder's sound under videos. The work is in `audiosync.py` (no Qt):
-both sounds are decoded to 8 kHz mono; onset curves (rises in loudness in four bands, 200 a
-second) are cross-correlated over the whole recording to find each video to a few ms; then
-GCC-PHAT in 6 s windows along the video gives sub-millisecond offsets, and a line with one
-intercept per video and a common slope through them gives the clock drift. Export renders
+both sounds are decoded to 8 kHz mono; loudness contours (100 a second, slow trend removed)
+are cross-correlated over the whole recording, at clock rates up to 1 % apart, to find each
+video and its rate roughly; then GCC-PHAT in 6 s windows along the video (each stretched by
+that rate) gives sub-millisecond offsets, and a line through them gives the clock drift: per
+video when its windows pin it down, else the others' drift. A camera sound that is clearly
+shorter or longer than its picture (a wrong sample rate) is stretched to the picture first. Export renders
 the new sound in NumPy (the recording interpolated for the drift, the camera's sound where
 the recording does not reach, gain, a look-ahead limiter), writes a WAV and muxes it with
 `-c:v copy` and AAC. The window (`soundsync/app.py`) plays the preview through Qt

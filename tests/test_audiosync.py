@@ -48,24 +48,29 @@ def _bursts(seconds: float, seed: int = 1) -> np.ndarray:
     return out
 
 
-def _camera(rec: np.ndarray, start: float, seconds: float, drift: float, seed: int = 2) -> np.ndarray:
+def _camera(rec: np.ndarray, start: float, seconds: float, drift: float, seed: int = 2,
+            rumble: float = 0.0) -> np.ndarray:
     """What a bad camera microphone hears: the recording from `start` at a clock
-    off by `drift`, low-passed, quieter and noisy."""
+    off by `drift`, low-passed, quieter and noisy (plus a steady low rumble)."""
     n = int(seconds * SR)
     pos = (start + (1 + drift) * np.arange(n) / SR) * SR
     x = np.interp(pos, np.arange(len(rec)), rec, left=0.0, right=0.0)
     sos = signal.butter(4, 2500, btype="low", fs=SR, output="sos")
-    x = signal.sosfilt(sos, x) * 0.3 + np.random.default_rng(seed).standard_normal(n) * 0.01
+    rng = np.random.default_rng(seed)
+    x = signal.sosfilt(sos, x) * 0.3 + rng.standard_normal(n) * 0.01
+    if rumble:
+        low = signal.butter(4, 200, btype="low", fs=SR, output="sos")
+        x += signal.sosfilt(low, rng.standard_normal(n)) * rumble
     return x.astype(np.float32)
 
 
-def _video(path: Path, sound: np.ndarray, seconds: float) -> Path:
+def _video(path: Path, sound: np.ndarray, seconds: float, shortest: bool = True) -> Path:
     wav = path.with_suffix(".cam.wav")
     wavfile.write(wav, SR, sound)
     subprocess.run([_ffbin("ffmpeg"), "-v", "error", "-y", "-f", "lavfi", "-i",
                     f"testsrc=size=160x120:rate=10:duration={seconds}", "-i", str(wav),
-                    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k", "-shortest",
-                    str(path)], check=True)
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k",
+                    *(["-shortest"] if shortest else []), str(path)], check=True)
     wav.unlink()
     return path
 
@@ -298,3 +303,28 @@ def test_window_finds_and_exports(setup, tmp_path):
     finally:
         w.close()
         w.deleteLater()
+
+
+def test_camera_with_a_wrong_sample_rate(setup, tmp_path):
+    """A cheap camera: its sound is written at a sample rate 0.25 % off, so it
+    is 0.25 % shorter than the picture, and it has a loud low rumble of its own.
+    The sound is stretched to the picture and found; a clip cut from such a
+    file (sound as long as the picture, so running 0.25 % fast) is found too,
+    with its own drift, also when matched together with the first."""
+    rec_audio = setup[1]
+    rec = a.Recording([a.probe_audio(setup[0] / "2026_12_12_08_58_22.wav")])
+    slow = 1 / (1 - 0.0025) - 1  # 40 s of the scene in 39.9 s of samples
+    v1 = a.probe_clip(_video(tmp_path / "cam.mp4", _camera(rec_audio, 15.0, 40 * (1 - 0.0025), slow, rumble=0.08),
+                             40, shortest=False))
+    assert a.stretched(v1.audio_duration, v1)
+    v2 = a.probe_clip(_video(tmp_path / "cut.mp4", _camera(rec_audio, 60.0, 25, 0.003, seed=4, rumble=0.08), 25))
+    assert not a.stretched(v2.audio_duration, v2)
+    alone = [a.match(rec, [v]).syncs[0] for v in (v1, v2)]
+    both = a.match(rec, [v1, v2]).syncs
+    for s1, s2 in (alone, both):
+        assert s1.status == "ok" and abs(s1.offset - 15.0) < 0.003, s1
+        # stretched to the picture: only a little drift left (AAC pads the end of the sound by up to 21 ms)
+        assert abs(s1.drift) < 600e-6
+        assert s2.status in ("ok", "weak") and abs(s2.offset - 60.0) < 0.01, s2
+    assert abs(both[1].drift - 0.003) < 300e-6 or abs(alone[1].drift - 0.003) < 300e-6
+

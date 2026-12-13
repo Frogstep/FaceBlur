@@ -7,13 +7,20 @@ splits long videos, or separate takes); each is matched on its own, so they do
 not have to follow each other.
 
 Matching compares the camera's own sound with the recording:
-  1. coarse: onset curves (rises in loudness in four bands, 200 per second)
-     cross-correlated over the whole recording -> where the video lies, to a
-     few ms, and how sure that is;
-  2. fine: GCC-PHAT of the 8 kHz sound in windows along the video, each near
-     the coarse place -> an offset per window, to a fraction of a ms;
-  3. a line through the windows' offsets, one start per video and a common
-     slope: the slope is the drift between the two devices' clocks.
+  1. coarse: loudness contours (100 per second, slow trend removed)
+     cross-correlated over the whole recording, at clock rates up to 1 %
+     apart -> where the video lies, roughly at which rate, and how sure that is;
+  2. fine: GCC-PHAT of the 8 kHz sound in windows along the video, each
+     stretched by that rate and searched near the coarse place -> an offset
+     per window, to a fraction of a ms (twice: the second time along the line
+     the first pass gave);
+  3. a line through the windows' offsets: its slope is the drift between the
+     two devices' clocks, per video when its windows pin it down, else the
+     other videos' drift.
+
+A camera that writes its sound at a slightly wrong sample rate makes it
+clearly shorter or longer than the picture; it is stretched to the picture's
+length before matching (see `stretched`).
 
 The mapping for one video: recording time = offset + shift + (1 + drift) * t,
 where t is the time in the video from its first frame, `offset` was found by
@@ -83,6 +90,7 @@ class Clip:
     audio_stream: int | None  # stream index of the camera sound, None without sound
     channels: int
     time: datetime | None = None
+    audio_duration: float | None = None  # how long the camera's sound says it is
 
 
 _NAME_TIME = re.compile(r"(20\d\d)[-_.]?(\d\d)[-_.]?(\d\d)[-_ T.]?(\d\d)[-_.:h]?(\d\d)[-_.:m]?(\d\d)")
@@ -146,14 +154,30 @@ def probe_clip(path: str | Path) -> Clip:
     info = _ffprobe(path)
     vs = next(s for s in info["streams"] if s["codec_type"] == "video")
     v_start = _float(vs.get("start_time"))
-    a_idx, a_start, ch = None, v_start, 1
+    a_idx, a_start, ch, a_dur = None, v_start, 1, None
     if vi.audio:
         a_idx = vi.audio[0][0]
         st = next(s for s in info["streams"] if int(s["index"]) == a_idx)
         a_start = _float(st.get("start_time"), v_start)
         ch = int(st.get("channels") or 1)
+        a_dur = _float(st.get("duration")) or None
+        if a_dur is None and str(st.get("codec_name", "")).startswith("pcm_") and int(st.get("sample_rate") or 0):
+            a_dur = int(st.get("nb_frames") or 0) / int(st["sample_rate"]) or None  # (AVI: samples)
     tags = {**info["format"].get("tags", {}), **vs.get("tags", {})}
-    return Clip(path, vi, vi.num_frames / vi.fps_float, v_start, a_start - v_start, a_idx, ch, file_time(path, tags))
+    return Clip(path, vi, vi.num_frames / vi.fps_float, v_start, a_start - v_start, a_idx, ch, file_time(path, tags),
+                a_dur)
+
+
+def stretched(audio_seconds: float | None, clip: Clip) -> bool:
+    """Whether the camera's sound is taken as covering the whole video: it
+    starts with the picture but is clearly shorter or longer than it (by over
+    0.05 s and 0.1 %, under 5 %). Cheap cameras write their sound at a
+    slightly wrong sample rate; the sound then runs at the picture's pace only
+    when stretched to the picture's length."""
+    if not audio_seconds or abs(clip.audio_shift) > 0.5 / clip.info.fps_float:
+        return False
+    diff = abs(audio_seconds - clip.duration)
+    return diff > max(0.05, 0.001 * clip.duration) and diff < 0.05 * clip.duration
 
 
 # ================================================================ decoding
@@ -248,11 +272,14 @@ class Recording:
 
 def clip_sound(clip: Clip, sr: int, cancel=None) -> np.ndarray:
     """The camera's sound with sample 0 at the first frame, as long as the video
-    (silence when the video has no sound)."""
+    (silence when the video has no sound); stretched to the video's length when
+    it is clearly shorter or longer (see `stretched`)."""
     n = int(round(clip.duration * sr))
     if clip.audio_stream is None:
         return np.zeros(n, np.float32)
     x = decode(clip.path, sr, stream=clip.audio_stream, channels=clip.channels, cancel=cancel)
+    if stretched(len(x) / sr, clip):
+        return np.interp(np.arange(n) * (len(x) / n), np.arange(len(x)), x).astype(np.float32)
     k = int(round(clip.audio_shift * sr))
     x = np.concatenate([np.zeros(k, np.float32), x]) if k > 0 else x[-k:]
     return _fit(x, n)
@@ -267,78 +294,97 @@ class ClipSync:
     score: float = 0.0  # coarse peak over the next best (1 = no better than chance)
     windows: int = 0  # fine windows that agree with the line
     windows_total: int = 0
+    drift: float | None = None  # this clip's own drift; None: the common one (SyncResult.drift)
 
 
 @dataclass
 class SyncResult:
     syncs: list[ClipSync]
-    drift: float = 0.0  # recorder seconds per camera second, minus 1
-    drift_found: bool = False  # big enough to notice and to correct
+    drift: float = 0.0  # recorder seconds per camera second, minus 1 (common to the clips)
+    drift_found: bool = False  # big enough to notice and to correct (in any clip)
 
 
-_HOP = 40  # samples at 8 kHz: 200 onset values a second
-_BANDS = ((150, 400), (400, 1000), (1000, 2000), (2000, 3800))
+_HOP = 80  # samples at 8 kHz: 100 loudness values a second
+_FPS = SR_MATCH // _HOP
+MAX_RATE = 0.01  # clocks up to 1 % apart are searched (cheap cameras are off by a few tenths of a percent)
 
 
-def onsets(x: np.ndarray, sr: int = SR_MATCH) -> np.ndarray:
-    """Rises in loudness in four bands, summed: 200 values a second. Clap and
-    speech onsets look alike from both microphones even when the sound itself
-    differs a lot."""
+def levels(x: np.ndarray, sr: int = SR_MATCH) -> np.ndarray:
+    """The loudness contour (300-3500 Hz, 100 values a second) with its slow
+    trend (3 s) taken out. Two microphones that hear the same scene follow the
+    same contour even when one of them adds a lot of its own noise, and a
+    contour still lines up when the clocks are a little apart."""
     n = len(x) // _HOP
     if n < 4:
         return np.zeros(max(n, 0), np.float32)
-    total = np.zeros(n - 1, np.float32)
-    for lo, hi in _BANDS:
-        sos = signal.butter(4, (lo, min(hi, sr / 2 * 0.95)), btype="band", fs=sr, output="sos")
-        y = signal.sosfilt(sos, x)
-        e = (y[:n * _HOP].astype(np.float32) ** 2).reshape(n, _HOP).mean(axis=1)
-        le = np.log10(e + 1e-10)
-        d = np.maximum(np.diff(le), 0.0)
-        s = d.std()
-        total += d / s if s > 0 else d
-    total -= ndimage.uniform_filter1d(total, 41)  # take out slow changes (0.2 s)
-    return total.astype(np.float32)
+    sos = signal.butter(4, (300, min(3500, sr / 2 * 0.95)), btype="band", fs=sr, output="sos")
+    y = signal.sosfilt(sos, x)
+    e = (y[:n * _HOP].astype(np.float64) ** 2).reshape(n, _HOP).mean(axis=1)
+    le = np.log10(e + 1e-10)
+    le -= ndimage.uniform_filter1d(le, 3 * _FPS + 1, mode="nearest")
+    s = le.std()
+    return ((le - le.mean()) / (s if s > 0 else 1.0)).astype(np.float32)
 
 
 @dataclass(frozen=True)
 class Coarse:
     offset: float  # recording time at the clip's first frame
     score: float  # peak over the next best peak more than a second away
+    rate: float = 1.0  # recording seconds per clip second
 
 
-def coarse_match(clip_on: np.ndarray, rec_on: np.ndarray) -> Coarse:
-    """Where the clip's onset curve fits best in the recording's (it may hang
-    over the recording's start or end)."""
-    m, n = len(clip_on), len(rec_on)
-    if m < 50 or n < 50:
-        return Coarse(0.0, 0.0)
+def _scores(clip_f: np.ndarray, rec_f: np.ndarray) -> tuple[np.ndarray, int]:
+    """Normalized correlation for every place the clip can start (it may
+    hang over the recording's start or end); returns (scores, m): index k is
+    the clip starting at recording frame k - m."""
+    m, n = len(clip_f), len(rec_f)
     pad = np.zeros(m, np.float32)
-    r = np.concatenate([pad, rec_on, pad])
-    raw = signal.correlate(r, clip_on, mode="valid", method="fft")  # lag k: clip starts at r[k]
+    r = np.concatenate([pad, rec_f, pad])
+    raw = signal.correlate(r, clip_f, mode="valid", method="fft")
     c2 = np.cumsum(np.concatenate([[0.0], r.astype(np.float64) ** 2]))
     local = np.sqrt(np.maximum(c2[m:] - c2[:-m], 0.0))[:len(raw)]
-    norm = np.linalg.norm(clip_on) * local
+    norm = np.linalg.norm(clip_f) * local
     score = np.where(norm > 1e-9, raw / np.maximum(norm, 1e-9), 0.0)
-    # need at least a quarter of the clip (or 20 s) on the recording
-    need = min(m // 4, 20 * SR_MATCH // _HOP)
+    # at least a quarter of the clip (or 20 s) on the recording
+    need = min(m // 4, 20 * _FPS)
     lags = np.arange(len(score)) - m
     overlap = np.minimum(lags + m, n) - np.maximum(lags, 0)
     score[overlap < need] = 0.0
-    k = int(np.argmax(score))
-    best = score[k]
-    if best <= 0:
+    return score, m
+
+
+def coarse_match(clip_f: np.ndarray, rec_f: np.ndarray, max_rate: float = MAX_RATE) -> Coarse:
+    """Where (and at which clock rate) the clip's loudness contour fits best
+    in the recording's. Rates are tried in steps small enough that the
+    contour stays lined up to about 20 ms over the whole clip."""
+    m0, n = len(clip_f), len(rec_f)
+    if m0 < 50 or n < 50:
         return Coarse(0.0, 0.0)
-    away = SR_MATCH // _HOP  # 1 s
+    dur = m0 / _FPS
+    step = max(0.04 / dur, 5e-5)
+    rates = 1.0 + np.arange(-max_rate, max_rate + step / 2, step)
+    rates = rates[np.argsort(np.abs(rates - 1.0))]  # 1.0 first: it wins a tie
+    src = np.arange(m0)
+    best = None
+    for b in rates:
+        g = clip_f if b == 1.0 else np.interp(np.arange(int(m0 * b)) / b, src, clip_f).astype(np.float32)
+        score, m = _scores(g, rec_f)
+        k = int(np.argmax(score))
+        if best is None or score[k] > best[0] + 1e-9:
+            best = (float(score[k]), b, score, m, k)
+    top, b, score, m, k = best
+    if top <= 0:
+        return Coarse(0.0, 0.0)
     rest = score.copy()
-    rest[max(0, k - away):k + away + 1] = 0.0
+    rest[max(0, k - _FPS):k + _FPS + 1] = 0.0  # the next best more than a second away
     second = float(rest.max()) if rest.size else 0.0
-    lag = k - m
+    lag = float(k - m)
     if 0 < k < len(score) - 1:  # parabolic peak
         y0, y1, y2 = score[k - 1], score[k], score[k + 1]
         den = y0 - 2 * y1 + y2
         if den < 0:
             lag += 0.5 * (y0 - y2) / den
-    return Coarse(lag * _HOP / SR_MATCH, float(best / second) if second > 0 else 10.0)
+    return Coarse(lag / _FPS, float(top / second) if second > 0 else 10.0, float(b))
 
 
 def _gcc_phat(x: np.ndarray, y: np.ndarray, sr: int, interp: int = 8) -> tuple[float, float]:
@@ -378,13 +424,17 @@ FINE_MARGIN = 0.25  # s searched around the coarse place
 FINE_MIN_PSR = 8.0
 
 
-def fine_points(clip8: np.ndarray, rec8: np.ndarray, coarse_offset: float, cancel=None) -> list[Point]:
+def fine_points(clip8: np.ndarray, rec8: np.ndarray, offset: float, rate: float = 1.0,
+                margin: float = FINE_MARGIN, cancel=None) -> list[Point]:
+    """GCC-PHAT in windows along the clip, each searched `margin` s around
+    where the line offset + rate * t puts it. Each window is first stretched
+    by `rate`, so a clock difference does not smear it."""
     sr = SR_MATCH
     dur = len(clip8) / sr
-    W, M = int(FINE_WIN * sr), int(FINE_MARGIN * sr)
-    if len(clip8) < W:
-        W = len(clip8)
+    W, M = min(int(FINE_WIN * sr), len(clip8)), int(margin * sr)
     step = max(3.0, (dur - FINE_WIN) / 40)
+    wl = int(round(W * rate))
+    pos = np.arange(wl) / rate
     pts = []
     t = 0.0
     while t + W / sr <= dur + 1e-9:
@@ -392,9 +442,11 @@ def fine_points(clip8: np.ndarray, rec8: np.ndarray, coarse_offset: float, cance
             raise Cancelled()
         i = int(t * sr)
         x = clip8[i:i + W]
-        j = int(round((coarse_offset + t) * sr)) - M
-        if j >= 0 and j + W + 2 * M <= len(rec8) and np.abs(x).max() > 1e-4:
-            y = rec8[j:j + W + 2 * M]
+        if rate != 1.0:
+            x = np.interp(pos, np.arange(len(x)), x).astype(np.float32)
+        j = int(round((offset + rate * t) * sr)) - M
+        if j >= 0 and j + len(x) + 2 * M <= len(rec8) and np.abs(x).max() > 1e-4:
+            y = rec8[j:j + len(x) + 2 * M]
             if np.abs(y).max() > 1e-5:
                 lag, psr = _gcc_phat(x, y, sr)
                 if psr >= FINE_MIN_PSR:
@@ -403,15 +455,15 @@ def fine_points(clip8: np.ndarray, rec8: np.ndarray, coarse_offset: float, cance
     return pts
 
 
-def fit_drift(points: list[list[Point]]) -> tuple[float, list[float | None], list[int]]:
-    """A common slope (drift) and one intercept per clip through the points,
-    leaving out the ones that disagree. Returns (drift, intercept per clip or
-    None without points, points kept per clip)."""
+def fit_drift(points: list[list[Point]], fixed: float | None = None) -> tuple[float, list[float | None], list[int]]:
+    """A common slope (drift; or the `fixed` one) and one intercept per clip
+    through the points, leaving out the ones that disagree. Returns (drift,
+    intercept per clip or None without points, points kept per clip)."""
     sets = [list(p) for p in points]
     keep = [[True] * len(p) for p in sets]
     drift = 0.0
     inter: list[float | None] = [None] * len(sets)
-    for _ in range(4):
+    for _ in range(5):
         num = den = 0.0
         for j, ps in enumerate(sets):
             sel = [p for p, k in zip(ps, keep[j]) if k]
@@ -424,7 +476,7 @@ def fit_drift(points: list[list[Point]]) -> tuple[float, list[float | None], lis
             num += float(np.sum(w * (t - tm) * (d - dm)))
             den += float(np.sum(w * (t - tm) ** 2))
         drift = num / den if den > 1e-9 else 0.0
-        drift = float(np.clip(drift, -2e-3, 2e-3))
+        drift = float(np.clip(drift, -1.2 * MAX_RATE, 1.2 * MAX_RATE)) if fixed is None else fixed
         resid_all = []
         for j, ps in enumerate(sets):
             sel = [p for p, k in zip(ps, keep[j]) if k]
@@ -436,7 +488,7 @@ def fit_drift(points: list[list[Point]]) -> tuple[float, list[float | None], lis
             resid_all += [p.delta - drift * p.t - inter[j] for p in ps]
         if not resid_all:
             break
-        mad = float(np.median(np.abs(resid_all))) if resid_all else 0.0
+        mad = float(np.median(np.abs(resid_all)))
         lim = max(0.002, 4 * 1.4826 * mad)
         changed = False
         for j, ps in enumerate(sets):
@@ -463,48 +515,81 @@ def match(rec: Recording, clips: list[Clip], progress=None, cancel=None, channel
         if cancel and cancel():
             raise Cancelled()
 
-    total = len(clips) * 2 + 2
+    total = len(clips) * 3 + 2
     report("Reading the recording", 0, total)
     if rec8 is None:
         rec8 = rec.read(0.0, rec.duration, SR_MATCH, channel, cancel)
-    rec_on = onsets(rec8)
+    rec_f = levels(rec8)
     report("Matching", 2, total)
     given = list(clip8s or [])
-    coarse, points = [], []
+    xs, coarse, points = [], [], []
     for k, clip in enumerate(clips):
         x = given[k] if k < len(given) and given[k] is not None else clip_sound(clip, SR_MATCH, cancel)
-        c = coarse_match(onsets(x), rec_on)
+        xs.append(x)
+        c = coarse_match(levels(x), rec_f)
         coarse.append(c)
-        report("Matching", 3 + 2 * k, total)
-        points.append(fine_points(x, rec8, c.offset, cancel) if c.score > 0 else [])
-        report("Matching", 4 + 2 * k, total)
-    drift, inter, kept = fit_drift(points)
+        report("Matching", 3 + 3 * k, total)
+        points.append(fine_points(x, rec8, c.offset, c.rate, cancel=cancel) if c.score > 0 else [])
+        report("Matching", 4 + 3 * k, total)
+    # Each clip gets its own drift when its windows show it (clips may come
+    # from different cameras, or be cut from a file whose sound runs fast);
+    # a clip with too little to go on takes the drift of the others.
+    fits = [fit_drift([pts]) for pts in points]
+    own = [_drift_shown(points[k], fits[k]) for k in range(len(clips))]
+    shown = [fits[k][0] for k in range(len(clips)) if own[k]]
+    common = float(np.median(shown)) if shown else fit_drift(points)[0]
+    lines = []
+    for k in range(len(clips)):
+        d = fits[k][0] if own[k] else common
+        inter = fits[k][1][0] if own[k] else fit_drift([points[k]], fixed=d)[1][0]
+        lines.append((d, inter))
+    # again along each line, closer around it: windows the first pass missed
+    # (a rate from the coarse search is only roughly right) are found now
+    for k in range(len(clips)):
+        d, inter = lines[k]
+        if inter is not None:
+            again = fine_points(xs[k], rec8, inter, 1.0 + d, margin=0.05, cancel=cancel)
+            if len(again) >= len(points[k]) or len(again) >= 4:
+                points[k] = again
+        report("Matching", 5 + 3 * k, total)
+    fits = [fit_drift([pts]) for pts in points]
+    own = [_drift_shown(points[k], fits[k]) for k in range(len(clips))]
+    shown = [fits[k][0] for k in range(len(clips)) if own[k]]
+    common = float(np.median(shown)) if shown else 0.0
 
     syncs = []
     for k, clip in enumerate(clips):
-        n_pts, c = len(points[k]), coarse[k]
-        s = ClipSync(score=c.score, windows=kept[k], windows_total=n_pts)
-        if inter[k] is not None and kept[k] >= 2 and c.score >= 1.15:
-            s.offset = inter[k]
-            s.status = "ok" if (kept[k] >= 4 or kept[k] >= 0.5 * n_pts) and c.score >= 1.3 else "weak"
-        elif inter[k] is not None and kept[k] >= 1:
-            s.offset, s.status = inter[k], "weak"
+        c, pts = coarse[k], points[k]
+        d = fits[k][0] if own[k] else common
+        _, inter, kept = fit_drift([pts], fixed=d)
+        inter, kept = inter[0], kept[0]
+        s = ClipSync(score=c.score, windows=kept, windows_total=len(pts), drift=d)
+        if inter is not None and kept >= 2 and c.score >= 1.15:
+            s.offset = inter
+            s.status = "ok" if (kept >= 4 or kept >= 0.5 * len(pts)) and c.score >= 1.3 else "weak"
+        elif inter is not None and kept >= 1:
+            s.offset, s.status = inter, "weak"
         elif c.score >= 1.5:
             s.offset, s.status = c.offset, "weak"
+        if abs(d) * 1e6 < DRIFT_NOTICE_PPM or not (own[k] or shown):
+            # no drift to correct: the intercept becomes the mean offset over the clip
+            if s.status in ("ok", "weak") and inter is not None:
+                s.offset += d * clip.duration / 2
+            s.drift = 0.0
         syncs.append(s)
-    _guess_missing(rec, clips, syncs, drift)
-    # a drift is only believed with enough fine windows behind it
-    span = max((max((p.t for p in pts), default=0) - min((p.t for p in pts), default=0)
-                for pts in points), default=0.0)
-    found = abs(drift) * 1e6 >= DRIFT_NOTICE_PPM and sum(kept) >= 6 and span >= 30
-    if not found:
-        # with the drift left out, the intercept is the mean offset over the clip
-        for k, s in enumerate(syncs):
-            if s.status in ("ok", "weak") and inter[k] is not None:
-                s.offset += drift * clips[k].duration / 2
-        drift = 0.0
+    _guess_missing(rec, clips, syncs, common)
+    found = any(s.drift for s in syncs)
     report("Matching", total, total)
-    return SyncResult(syncs, drift, found)
+    return SyncResult(syncs, common if found else 0.0, found)
+
+
+def _drift_shown(pts: list[Point], fit) -> bool:
+    """Whether a clip's own windows pin its drift down: enough of them agree,
+    over at least 10 s."""
+    _, inter, kept = fit
+    if inter[0] is None or kept[0] < 4:
+        return False
+    return max(p.t for p in pts) - min(p.t for p in pts) >= 10
 
 
 def _guess_missing(rec: Recording, clips: list[Clip], syncs: list[ClipSync], drift: float) -> None:
@@ -515,7 +600,9 @@ def _guess_missing(rec: Recording, clips: list[Clip], syncs: list[ClipSync], dri
             continue
         if k > 0 and syncs[k - 1].status in ("ok", "weak", "guessed"):
             p = syncs[k - 1]
-            s.offset = p.offset + (1 + drift) * clips[k - 1].duration
+            d = p.drift if p.drift is not None else drift
+            s.offset = p.offset + (1 + d) * clips[k - 1].duration
+            s.drift = d
             s.status = "guessed"
         elif clips[k].time and rec.time:
             s.offset = (clips[k].time - rec.time).total_seconds()
@@ -527,7 +614,10 @@ def _guess_missing(rec: Recording, clips: list[Clip], syncs: list[ClipSync], dri
 
 # ================================================================ mapping
 def mapping(sync: ClipSync, drift: float, duration: float, drift_fix: bool) -> tuple[float, float]:
-    """(a, b): recording time = a + b * t for this clip."""
+    """(a, b): recording time = a + b * t for this clip (its own drift when it
+    has one, else the common `drift`)."""
+    if sync.drift is not None:
+        drift = sync.drift
     if drift_fix:
         return sync.offset + sync.shift, 1.0 + drift
     # one fixed offset: right in the middle of the clip

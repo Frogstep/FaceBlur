@@ -756,6 +756,11 @@ class SyncWindow(QMainWindow):
         miss = self._missing(clip)
         self.wave.set_mapping(a, b, miss)
         lines = [tr("Starts at {t} in the recording.", t=fmt_time(a)), self._status_text(s)]
+        if sync.stretched(clip.audio_duration, clip):
+            diff = clip.audio_duration - clip.duration
+            lines.append(tr("The camera's own sound is {s} s {way} than its picture (a wrong sample rate): it is "
+                            "stretched to the picture's length.", s=f"{abs(diff):.2f}",
+                            way=tr("shorter") if diff < 0 else tr("longer")))
         if abs(s.shift) > 1e-6:
             lines.append(tr("Moved by hand: {ms} ms.", ms=_ms(-s.shift)))
         for x, y in miss:
@@ -786,12 +791,14 @@ class SyncWindow(QMainWindow):
         if not self.syncs:
             self.drift_label.setText("")
             return
-        if not self.drift_found:
+        clip = self._clip()
+        s = self.syncs.get(clip.path) if clip else None
+        drift = s.drift if s is not None and s.drift is not None else self.drift
+        if not self.drift_found or not drift:
             self.drift_label.setText(tr("No clock drift between the devices."))
             return
-        ppm = self.drift * 1e6
-        clip = self._clip()
-        over = abs(self.drift) * (clip.duration if clip else 60)
+        ppm = drift * 1e6
+        over = abs(drift) * (clip.duration if clip else 60)
         text = tr("The recorder's clock runs {ppm} ppm {way} than the camera's: {ms} ms over this video.",
                   ppm=f"{abs(ppm):.0f}", way=tr("faster") if ppm > 0 else tr("slower"), ms=f"{over * 1000:.1f}")
         text += " " + (tr("Corrected.") if self.settings.drift_fix else tr("Not corrected."))
