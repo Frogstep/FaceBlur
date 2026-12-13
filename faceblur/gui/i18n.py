@@ -604,6 +604,12 @@ _RU = {
     "These files exist:\n{names}\n\nOverwrite them?": "Эти файлы уже есть:\n{names}\n\nПерезаписать их?",
     "Partly with the camera's sound (no recording there): {names}": "Частично со звуком камеры (там нет записи): {names}",
     "Could not save the places found: {e}": "Не удалось сохранить найденные места: {e}",
+    "The camera's own sound is {s} s {way} than its picture (a wrong sample rate): it is stretched to the "
+    "picture's length.":
+        "Собственный звук камеры на {s} с {way} её изображения (неверная частота дискретизации): он растянут "
+        "до длины изображения.",
+    "shorter": "короче",
+    "longer": "длиннее",
     HELP_SOUNDSYNC: (
         "1. Добавьте запись: звуковой файл с лучшего рекордера (несколько файлов, если рекордер разбил длинную "
         "запись; они идут один за другим).\n\n"
