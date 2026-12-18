@@ -1,4 +1,4 @@
-"""VideoCut: lossless cutting (faceblur/cutter.py) and its window.
+"""VideoCut: lossless cutting, re-encoded turn & crop (faceblur/cutter.py) and its window.
 
   .venv/Scripts/python -m pytest tests/test_cutter.py -q
 """
@@ -12,11 +12,12 @@ import sys
 import time
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from faceblur import cutter
 from faceblur.cancel import Cancelled
-from faceblur.video_io import _ffbin, probe
+from faceblur.video_io import FrameGrabber, FrameReader, _ffbin, probe
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -132,12 +133,83 @@ def test_saved_cuts(tmp_path):
     video = tmp_path / "v.mp4"
     parts = [[0, 10, True], [10, 40, False], [40, 60, True]]
     assert cutter.save_cuts(video, 60, parts) == tmp_path / "v.mp4.videocut.json"
-    assert cutter.load_cuts(video, 60) == parts
+    assert cutter.load_cuts(video, 60) == cutter.SavedCut(parts, None, 0)
     assert cutter.load_cuts(video, 61) is None  # made for another video of the same name
     assert cutter.save_cuts(video, 60, [[0, 60, False]]) is None  # nothing to remember
     assert not (tmp_path / "v.mp4.videocut.json").exists()
     (tmp_path / "v.mp4.videocut.json").write_text("{broken", encoding="utf-8")
     assert cutter.load_cuts(video, 60) is None
+
+
+def test_saved_crop_and_turn(tmp_path):
+    video = tmp_path / "v.mp4"
+    whole = [[0, 60, False]]
+    assert cutter.save_cuts(video, 60, whole, [10, 20, 100, 50], 90)  # no cut, but a crop and turn to keep
+    assert cutter.load_cuts(video, 60) == cutter.SavedCut(whole, [10, 20, 100, 50], 90)
+    # a file from before turn and crop (version 1)
+    sidecar = tmp_path / "v.mp4.videocut.json"
+    sidecar.write_text(json.dumps({"version": 1, "frames": 60, "parts": [[0, 10, True], [10, 60, False]]}),
+                       encoding="utf-8")
+    assert cutter.load_cuts(video, 60) == cutter.SavedCut([[0, 10, True], [10, 60, False]], None, 0)
+    sidecar.write_text(json.dumps({"version": 2, "frames": 60, "parts": whole, "turn": 45}), encoding="utf-8")
+    assert cutter.load_cuts(video, 60) is None
+
+
+# ------------------------------------------------------------------ re-encoded export (turn & crop)
+def _video_stream(path: Path) -> dict:
+    return next(s for s in _streams(path) if s["codec_type"] == "video")
+
+
+def test_encoded_export_matches_the_window_frame_for_frame(tmp_path):
+    src = _make_video(tmp_path / "clip.mp4", seconds=6, rotate=90)  # shown 240 x 320
+    info = probe(src)
+    keep, crop = [[3, 17], [33, 48]], [20, 40, 160, 200]
+    assert cutter.default_output(src, encoded=True).name == "turned_clip.cut.mp4"
+    out = cutter.export_encoded(info, keep, tmp_path / "out.mp4", turn=90, crop=crop, fmt="h264",
+                                quality="best", codec="libx264")
+    v = _video_stream(out)
+    assert (v["codec_name"], v["width"], v["height"]) == ("h264", 160, 200)
+    assert cutter.encoded_size(info, 90, crop) == (160, 200)
+    assert int(v["nb_read_frames"]) == 29  # frame-exact: no keyframe snapping when re-encoding
+    assert not v.get("side_data_list")  # turned for real: no rotation tag left to apply
+    a = next(s for s in _streams(out) if s["codec_type"] == "audio")
+    assert abs(float(a["duration"]) - 2.9) < 0.05
+    # each frame is the one the window shows (turned, cut and cropped), not a neighbour
+    shown = FrameGrabber(info.turned(90).with_edit(keep, crop))
+    frames = list(FrameReader(probe(out), hwaccel=False))
+    assert len(frames) == 29
+    for k in (0, 13, 14, 28):
+        same = np.abs(frames[k].astype(int) - shown.get(k).astype(int)).mean()
+        assert same < 1.0, (k, same)
+        if k < 28:
+            assert np.abs(frames[k].astype(int) - shown.get(k + 1).astype(int)).mean() > same
+    assert not list(tmp_path.glob(".videocut-*"))
+
+
+def test_encoded_export_turn_only(clip, tmp_path):
+    out = cutter.export_encoded(probe(clip), [], tmp_path / "out.mkv", turn=270, fmt="h264", codec="libx264")
+    v = _video_stream(out)
+    assert (v["width"], v["height"], int(v["nb_read_frames"])) == (240, 320, 60)
+
+
+def test_encoded_export_keeps_10_bit_and_colour(tmp_path):
+    src = tmp_path / "hlg.mp4"
+    subprocess.run([_ffbin("ffmpeg"), "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=10:duration=2",
+                    "-c:v", "libx265", "-pix_fmt", "yuv420p10le",
+                    "-x265-params", "log-level=error:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc",
+                    str(src)], check=True)
+    out = cutter.export_encoded(probe(src), [[0, 10]], tmp_path / "out.mp4", crop=[0, 0, 160, 120],
+                                fmt="h265", codec="libx265")
+    v = _video_stream(out)
+    assert (v["codec_name"], v["pix_fmt"], v["width"]) == ("hevc", "yuv420p10le", 160)
+    assert (v.get("color_transfer"), v.get("color_primaries")) == ("arib-std-b67", "bt2020")
+
+
+def test_encoded_export_cancel_leaves_nothing(clip, tmp_path):
+    with pytest.raises(Cancelled):
+        cutter.export_encoded(probe(clip), [[15, 25]], tmp_path / "out.mp4", turn=90, codec="libx264",
+                              cancel=lambda: True)
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_videocut_does_not_load_the_face_pipeline():
@@ -203,6 +275,51 @@ def test_window_cut_export_and_reopen(qapp, tmp_path, monkeypatch):
     w2 = CutWindow()  # the same video opens with its cuts
     w2.open_path(str(src))
     assert w2.cuts.keep() == [[15, 25], [40, 51]]
+    _wait(qapp, lambda: w2.kf is not None)
+    w2.close()
+
+
+def test_window_turn_and_crop_re_encode(qapp, tmp_path, monkeypatch):
+    from faceblur import device
+    from faceblur.videocut.app import CutWindow
+
+    monkeypatch.setattr(device, "encoder", lambda fmt="h265": {"h265": "libx265", "h264": "libx264"}[fmt])
+    src = _make_video(tmp_path / "clip.mov")  # 320 x 240
+    w = CutWindow()
+    w.open_path(str(src))
+    assert not w._encoding() and not w.encode_row.isVisibleTo(w)
+    w._turn(90)  # now 240 x 320
+    assert w._encoding() and w.encode_row.isVisibleTo(w) and w.timeline.keyframes == []
+    assert w.grabber.info.width == 240
+    w._on_crop_changed((10, 20, 101, 150))
+    assert w.crop == [10, 20, 100, 150]  # rounded to even numbers
+    w._turn(270)  # back: the crop turns with the picture
+    assert w.turn == 0 and w.crop == [20, 130, 150, 100]
+    w._undo_edit()
+    assert w.turn == 90 and w.crop == [10, 20, 100, 150]
+    w.aspect_combo.setCurrentIndex(w.aspect_combo.findText("1:1"))
+    assert w.crop[2] == w.crop[3] == 100
+    w.seek(30)
+    w._cut_in()
+    assert w.out_edit.text() == str(tmp_path / "clip.cut.mov")
+    w.codec_combo.setCurrentIndex(w.codec_combo.findData("h264"))
+    w.start_export()
+    _wait(qapp, lambda: w.task is None)
+    out = tmp_path / "clip.cut.mov"
+    v = _video_stream(out)
+    assert (v["codec_name"], v["width"], v["height"], int(v["nb_read_frames"])) == ("h264", 100, 100, 30)
+    w._crop_reset()
+    w._turn(270)
+    assert not w._encoding() and w.timeline.keyframes  # a copy again: the keyframes are back
+    w._undo_edit()
+    w._undo_edit()
+    assert (w.turn, w.crop) == (90, [10, 44, 100, 100])
+    w.close()
+
+    w2 = CutWindow()  # the crop and turn come back with the cuts
+    w2.open_path(str(src))
+    assert (w2.turn, w2.crop, w2.cuts.keep()) == (90, [10, 44, 100, 100], [[30, 60]])
+    assert w2.view.crop_rect() == (10, 44, 100, 100)
     _wait(qapp, lambda: w2.kf is not None)
     w2.close()
 

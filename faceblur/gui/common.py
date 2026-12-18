@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QIcon, QPainter, QPalette, QPixmap, QPolygonF
+from PySide6.QtGui import QColor, QIcon, QPainter, QPalette, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import QApplication
 
 from .i18n import tr
+
+# crop shapes: (label, width / height; 0 = free)
+ASPECTS = (("Free", 0.0), ("16:9", 16 / 9), ("9:16", 9 / 16), ("1:1", 1.0), ("4:3", 4 / 3), ("4:5", 4 / 5))
 
 VIDEO_EXTS = "*.mp4 *.mov *.mkv *.avi *.m4v *.webm *.mts *.m2ts *.wmv"
 
@@ -57,6 +60,26 @@ def transport_icon(kind: str, color: QColor) -> QIcon:
         tri(5, 19)
         tri(18, 32)
         p.drawRoundedRect(QRectF(32, 9, 5, 26), 1.5, 1.5)
+    p.end()
+    return QIcon(px)
+
+
+def turn_icon(clockwise: bool, color: QColor) -> QIcon:
+    """A three-quarter circle with an arrowhead: turn the picture left or right."""
+    px = QPixmap(40, 40)  # drawn at 2x, shown at 20x20
+    px.fill(Qt.GlobalColor.transparent)
+    p = QPainter(px)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(QPen(color, 4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+    if not clockwise:  # the mirror image
+        p.translate(40, 0)
+        p.scale(-1, 1)
+    # arc from 3 o'clock going clockwise round to 12 o'clock (Qt angles run counterclockwise)
+    p.drawArc(QRectF(7, 8, 26, 26), 0, -270 * 16)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(color)
+    # arrowhead at 12 o'clock, pointing right = going clockwise
+    p.drawPolygon(QPolygonF([QPointF(30, 8), QPointF(19, 1), QPointF(19, 15)]))
     p.end()
     return QIcon(px)
 

@@ -261,9 +261,19 @@ _RU = {
     "This file has no video frames.": "В этом файле нет кадров видео.",
     "  ·  about {left} left": "  ·  осталось около {left}",
     "Split at the playhead (S) and remove the parts you don't need (Delete), or cut the start and end "
-    "(I / O). Export joins the kept parts without re-encoding.":
+    "(I / O). Crop: drag the corners or edges of the frame. Only cutting is done without re-encoding.":
         "Разрежьте в позиции воспроизведения (S) и удалите ненужные части (Delete) или обрежьте начало и "
-        "конец (I / O). Экспорт соединяет оставшиеся части без перекодирования.",
+        "конец (I / O). Кадр: перетащите углы или края рамки. Без перекодирования делается только нарезка.",
+    "turned left": "повёрнуто влево",
+    "turned right": "повёрнуто вправо",
+    "turned upside down": "перевёрнуто",
+    "cropped": "обрезано",
+    "Picture: {what}, {w} × {h}.": "Изображение: {what}, {w} × {h}.",
+    "The picture is turned or cropped, so the video is re-encoded in this format and quality (slower than a "
+    "copy). Every part starts exactly where it is marked.":
+        "Изображение повёрнуто или обрезано, поэтому видео перекодируется в этом формате и качестве (дольше, "
+        "чем копирование). Каждая часть начинается точно там, где отмечена.",
+    "A re-encoded video can be saved as {exts}.": "Перекодированное видео можно сохранить как {exts}.",
     "1. File > Open a video (or drop it on the window).\n\n"
     "2. Mark what to keep: split the timeline at the playhead (S) and remove the parts you don't need "
     "(Delete; again brings a part back), or cut everything before or after the playhead (I / O). "
@@ -273,8 +283,13 @@ _RU = {
     "Without re-encoding a part can only start on a keyframe (the small ticks under the timeline), so "
     "each part starts at the keyframe at or before where you marked it; the frames this adds are shaded "
     "yellow. At the end of a part the last frame or two may be out of order.\n\n"
+    "Turn and crop: Turn left / Turn right turn a video filmed on its side. To crop, drag the corners or "
+    "edges of the frame, drag inside it to move it, or drag outside it to draw a new one; Full frame "
+    "removes the crop. A turned or cropped video can't be copied, so it is re-encoded in the format and "
+    "quality you choose under Export. That takes longer, but every part then starts exactly where you "
+    "marked it.\n\n"
     "Keys: Space play/pause, ←/→ frame, Shift+←/→ one second, Home/End.\n"
-    "The cuts are saved next to the video as .videocut.json, so the video opens with them next time.": (
+    "The cuts, turn and crop are saved next to the video as .videocut.json, so the video opens with them next time.": (
         "1. Файл > Открыть видео (или перетащите его в окно).\n\n"
         "2. Отметьте, что оставить: разрежьте шкалу в позиции воспроизведения (S) и удалите ненужные части "
         "(Delete; повторное нажатие возвращает часть) или обрежьте всё до или после позиции (I / O). "
@@ -284,8 +299,14 @@ _RU = {
         "Без перекодирования часть может начинаться только с ключевого кадра (маленькие отметки под шкалой), "
         "поэтому каждая часть начинается с ключевого кадра в отмеченном месте или перед ним; добавленные так "
         "кадры отмечены жёлтым. В конце части последние один-два кадра могут идти не по порядку.\n\n"
+        "Поворот и кадр: «Повернуть влево» / «Повернуть вправо» поворачивают видео, снятое боком. Чтобы "
+        "обрезать кадр, перетащите углы или края рамки, перетащите её изнутри, чтобы сдвинуть, или нарисуйте "
+        "новую снаружи; «Весь кадр» убирает обрезку. Повёрнутое или обрезанное видео нельзя скопировать, "
+        "поэтому оно перекодируется в формате и качестве, выбранных в разделе «Экспорт». Это дольше, зато "
+        "каждая часть начинается точно там, где отмечена.\n\n"
         "Клавиши: Пробел — воспроизведение/пауза, ←/→ — кадр, Shift+←/→ — секунда, Home/End.\n"
-        "Нарезка сохраняется рядом с видео как .videocut.json и восстанавливается при следующем открытии."),
+        "Нарезка (с поворотом и кадром) сохраняется рядом с видео как .videocut.json и восстанавливается при "
+        "следующем открытии."),
 
     # ---- detection
     "Detecting faces": "Поиск лиц",

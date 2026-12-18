@@ -17,11 +17,15 @@ Weak detections that belong to no card (very dark, blurred, turned away) are blu
 where a blurred face was within the last or next second.
 
 **VideoCut** (`faceblur/videocut`, `python -m faceblur.videocut`) is a second desktop app
-for lossless cutting. It shares the cut model (`edit.py`), video access (`video_io.py`),
+for cutting (lossless), turning and cropping. It shares the cut model (`edit.py`), video access (`video_io.py`),
 widgets, workers, look (`gui/common.py`) and translations with FaceBlur, and does the
 cutting in `cutter.py`: each kept part is copied with `-c copy` from the keyframe at or before
-its start, then the parts are joined with the concat demuxer. It must not import the face
-pipeline (torch, cv2, onnxruntime), so it starts quickly; `tests/test_cutter.py` checks that.
+its start, then the parts are joined with the concat demuxer. A turned or cropped picture
+goes through `export_encoded` instead: one FFmpeg run with an accurately seeked input per kept
+part (`fps`, `trim` by frame count, `atrim`), `concat`, then `transpose`/`crop`, encoded with
+FaceBlur's encoders and quality levels (`video_io.encoder_args`); its frame N is FrameGrabber's
+frame N. It must not import the face pipeline (torch, cv2, onnxruntime), so it starts quickly;
+`tests/test_cutter.py` checks that.
 
 **SoundSync** (`faceblur/soundsync`, `python -m faceblur.soundsync`) is a third desktop app:
 it puts a separate recorder's sound under videos. The work is in `audiosync.py` (no Qt):

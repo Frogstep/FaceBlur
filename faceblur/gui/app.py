@@ -14,9 +14,8 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QPointF, QRectF, QSettings, QSize, Qt, QTimer
-from PySide6.QtGui import (QAction, QActionGroup, QColor, QIcon, QKeySequence, QPainter, QPen, QPixmap,
-                           QPolygonF, QShortcut)
+from PySide6.QtCore import QSettings, QSize, Qt, QTimer
+from PySide6.QtGui import QAction, QActionGroup, QColor, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog,
                                QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMainWindow, QMenu, QMessageBox, QProgressBar, QPushButton,
@@ -30,7 +29,7 @@ from ..pipeline import Analysis, card_thumbnails, detections_cache, load_target_
 from ..project import Edit, Exclusion, Manual, Project
 from ..video_io import FrameGrabber, fit_crop, probe, turn_crop
 from . import i18n, splash
-from .common import PRIMARY_STYLE, VIDEO_EXTS, dark_theme, fmt_time, transport_icon, video_filter
+from .common import ASPECTS, PRIMARY_STYLE, VIDEO_EXTS, dark_theme, fmt_time, transport_icon, turn_icon, video_filter
 from .i18n import HELP_EN, LANGUAGES, tr, trn
 from .review_tab import ReviewPanel
 from .widgets import BLUR_COLOR, EXCLUDED_COLOR, KEEP_COLOR, OTHER_COLOR, Overlay, Timeline, VideoView
@@ -44,27 +43,6 @@ FACES_HINT = ("Click a face box to blur it or leave it visible. "
 EDIT_HINT = ("Crop: drag the corners or edges of the frame (drag outside it to draw a new crop). "
              "Cut: split at the playhead (S) and remove the parts you don't need (Delete), or cut the "
              "start and end (I / O). Faces are only looked for in what is left.")
-ASPECTS = (("Free", 0.0), ("16:9", 16 / 9), ("9:16", 9 / 16), ("1:1", 1.0), ("4:3", 4 / 3), ("4:5", 4 / 5))
-
-
-def _turn_icon(clockwise: bool, color: QColor) -> QIcon:
-    """A three-quarter circle with an arrowhead: turn the picture left or right."""
-    px = QPixmap(40, 40)  # drawn at 2x, shown at 20x20
-    px.fill(Qt.GlobalColor.transparent)
-    p = QPainter(px)
-    p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    p.setPen(QPen(color, 4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-    if not clockwise:  # the mirror image
-        p.translate(40, 0)
-        p.scale(-1, 1)
-    # arc from 3 o'clock going clockwise round to 12 o'clock (Qt angles run counterclockwise)
-    p.drawArc(QRectF(7, 8, 26, 26), 0, -270 * 16)
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(color)
-    # arrowhead at 12 o'clock, pointing right = going clockwise
-    p.drawPolygon(QPolygonF([QPointF(30, 8), QPointF(19, 1), QPointF(19, 15)]))
-    p.end()
-    return QIcon(px)
 
 
 class MainWindow(QMainWindow):
@@ -208,7 +186,7 @@ class MainWindow(QMainWindow):
                               ("Turn right", "Turn the video right (90° clockwise), e.g. when the camera "
                                              "filmed on its side", 90)):
             b = ebtn(text, tip, lambda _=False, by=by: self._turn(by))
-            b.setIcon(_turn_icon(clockwise=by == 90, color=b.palette().buttonText().color()))
+            b.setIcon(turn_icon(clockwise=by == 90, color=b.palette().buttonText().color()))
             b.setIconSize(QSize(20, 20))
         eb.addSpacing(18)
         eb.addWidget(QLabel(tr("Crop")))

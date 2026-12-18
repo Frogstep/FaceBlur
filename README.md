@@ -93,12 +93,13 @@ Home/End.
 
 The language is under **Language**, and the installed version under **Help**.
 
-## Cutting a video without re-encoding (VideoCut)
+## Cutting, turning and cropping a video (VideoCut)
 
 VideoCut is a second, small app in the same install for keeping only the parts of a video you
-want, for example before or after blurring it. The video and sound are copied as they are,
-so nothing is re-encoded: the quality, size and shape stay the same, and exporting takes about
-as long as copying the file.
+want, for example before or after blurring it. When you only cut, the video and sound are
+copied as they are, so nothing is re-encoded: the quality, size and shape stay the same, and
+exporting takes about as long as copying the file. It can also turn and crop the picture;
+that needs re-encoding (see below).
 
 1. Start **`VideoCut.bat`** (Windows) or **`./VideoCut.sh`** (Linux), or drag a video onto
    `VideoCut.bat`. In FaceBlur, **File › Cut the original in VideoCut…** or **Cut the blurred
@@ -107,7 +108,10 @@ as long as copying the file.
    at the playhead, **Delete** removes the part under the playhead (or brings it back), **I** / **O**
    cut everything before / after the playhead, Ctrl+Z / Ctrl+Y undo and redo. Play skips the
    removed parts.
-3. Click **Export** (Ctrl+E). The kept parts are joined into `<video>.cut.<ext>` next to the
+3. If needed, turn or crop the picture with the same tools as FaceBlur: **Turn left** / **Turn
+   right** for a video filmed on its side, and a crop frame on the video (drag its corners or
+   edges, choose a shape such as 9:16 or 1:1, or **Full frame** to remove it).
+4. Click **Export** (Ctrl+E). The kept parts are joined into `<video>.cut.<ext>` next to the
    original, in the same format.
 
 Without re-encoding, a part can only start on a **keyframe** (the small ticks under the
@@ -116,8 +120,16 @@ marked it, and the frames this adds are shaded yellow. A removed part that is sh
 that distance can't be removed and stays in; VideoCut says so. At the end of a part the last
 frame or two may be out of order (B-frames). Sound and picture stay in sync.
 
-The cuts are saved next to the video as `<video>.videocut.json`, so the video opens with them
-next time.
+**Turned or cropped video is re-encoded.** A copy can't change the picture, so as soon as the
+video is turned or cropped, Export encodes it again with the **Format** (H.265 or H.264) and
+**Quality** you choose, like FaceBlur's render (on the GPU when it can). This takes longer
+and the result is not bit-for-bit the original. In exchange, every part starts exactly on the
+frame you marked: keyframes don't matter, and the keyframe ticks and yellow shading go away.
+The sound is cut to match and saved as AAC. A 10-bit (HDR) phone video stays 10-bit with its
+colour information when saved as H.265.
+
+The cuts, turn and crop are saved next to the video as `<video>.videocut.json`, so the video
+opens with them next time.
 
 ## Replacing the sound with a better recording (SoundSync)
 
