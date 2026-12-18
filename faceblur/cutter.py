@@ -1,6 +1,9 @@
-"""Lossless cutting for VideoCut: keep some parts of a video and join them,
-copying the video and audio as they are (no re-encoding, so no quality loss and
-no change of size or shape).
+"""Cutting for VideoCut: keep some parts of a video and join them.
+
+A cut alone is lossless: the video and audio are copied as they are (no
+re-encoding, so no quality loss and no change of size or shape). A turned or
+cropped picture can't be copied, so then the kept parts are re-encoded instead
+(export_encoded): frame-exact, with FaceBlur's encoders and quality levels.
 
 Without re-encoding a part can only start on a keyframe, so each kept part's
 start moves back to the keyframe at or before it (snap). Its end stays where it
@@ -14,8 +17,8 @@ with a fraction of a second of sound from just before its first frame.
 Export: each part is copied to its own file next to the output, then the parts
 are joined with FFmpeg's concat demuxer and the part files are deleted.
 
-The cut list is saved next to the video as <video>.videocut.json, so a video
-opens with the cuts it had. No Qt here.
+The cut list (with the turn and crop) is saved next to the video as
+<video>.videocut.json, so a video opens with the cuts it had. No Qt here.
 """
 
 from __future__ import annotations
@@ -31,10 +34,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .cancel import Cancelled
-from .video_io import _NOWIN, VideoInfo, _ffbin
+from .video_io import (_NOWIN, _TURN_FILTER, ENCODERS, NVENC_MIN, VideoInfo, _ffbin, encoder_args, fit_crop,
+                       quality_value)
 
 SIDECAR_SUFFIX = ".videocut.json"
 _MP4_LIKE = {".mp4", ".m4v", ".mov"}
+# containers a re-encoded export may be written to (others get .mp4)
+ENCODED_EXTS = (".mp4", ".mov", ".m4v", ".mkv")
 
 
 # ---------------------------------------------------------------- keyframes
@@ -121,9 +127,14 @@ def merged_gaps(keep, n: int, fps: float, kf: Keyframes) -> int:
 
 
 # ---------------------------------------------------------------- export
-def default_output(video: str | Path) -> Path:
+def default_output(video: str | Path, encoded: bool = False) -> Path:
+    """<video>.cut.<ext>: the original's format for a copy; for a re-encoded
+    export too when that container can hold it, else .mp4."""
     video = Path(video)
-    return video.with_name(f"{video.stem}.cut{video.suffix or '.mp4'}")
+    ext = video.suffix or ".mp4"
+    if encoded and ext.lower() not in ENCODED_EXTS:
+        ext = ".mp4"
+    return video.with_name(f"{video.stem}.cut{ext}")
 
 
 def _run(cmd: list[str], duration: float, progress, base: float, total: float, cancel) -> None:
@@ -210,38 +221,167 @@ def export(info: VideoInfo, keep, out: str | Path, kf: Keyframes | None = None,
     return out
 
 
+def _color(path: Path) -> tuple[str, list[str]]:
+    """The video's pixel format, and the options that keep its colour tags
+    (an HDR phone video stays HDR); filters don't pass all of them on."""
+    out = subprocess.run([_ffbin("ffprobe"), "-v", "error", "-select_streams", "v:0", "-show_entries",
+                          "stream=pix_fmt,color_range,color_space,color_transfer,color_primaries",
+                          "-of", "json", str(path)],
+                         capture_output=True, text=True, encoding="utf-8", errors="replace", **_NOWIN).stdout
+    try:
+        s = json.loads(out)["streams"][0]
+    except (ValueError, KeyError, IndexError):
+        return "", []
+    args = []
+    for key, opt in (("color_primaries", "-color_primaries"), ("color_transfer", "-color_trc"),
+                     ("color_space", "-colorspace"), ("color_range", "-color_range")):
+        value = s.get(key)
+        if value and value not in ("unknown", "reserved"):
+            args += [opt, value]
+    return s.get("pix_fmt", ""), args
+
+
+def encoded_size(info: VideoInfo, turn: int = 0, crop=None) -> tuple[int, int]:
+    """Width and height of the re-encoded picture: `info` (unedited) turned,
+    then cropped (crop in the turned picture, as the window shows it)."""
+    turned = info.turned(turn)
+    box = fit_crop(crop, turned.width, turned.height)
+    return (box[2], box[3]) if box else (turned.width, turned.height)
+
+
+def export_encoded(info: VideoInfo, keep, out: str | Path, turn: int = 0, crop=None, fmt: str = "h265",
+                   quality: str = "high", codec: str | None = None, progress=None, cancel=None) -> Path:
+    """Write the kept frame ranges of `info` (an unedited video) to `out`,
+    joined, turned `turn` degrees clockwise and cropped to `crop` ([x, y, w, h]
+    in the turned picture; None = full frame), re-encoded as `fmt` at
+    `quality` (FaceBlur's levels). Cuts are frame-exact: frame N is the one
+    FaceBlur and VideoCut show as frame N. The sound is cut to match and
+    encoded as AAC. A 10-bit H.265 output stays 10-bit. Returns the output path."""
+    src, out = Path(info.path), Path(out)
+    if out.resolve() == src.resolve():
+        raise ValueError("The output must be a different file from the original video.")
+    turn = int(turn) % 360
+    if turn % 90:
+        raise ValueError(f"the video can only be turned by 90, 180 or 270 degrees (got {turn})")
+    turned = info.turned(turn)
+    box = fit_crop(crop, turned.width, turned.height)
+    w, h = (box[2], box[3]) if box else (turned.width, turned.height)
+    if codec is None:
+        from .device import encoder
+
+        if fmt not in ENCODERS:
+            raise ValueError(f"format must be one of {', '.join(ENCODERS)}, not {fmt!r}")
+        codec = encoder(fmt)
+    fmt = "h264" if "264" in codec else "h265"
+    small = NVENC_MIN.get(codec)
+    if small and (w < small[0] or h < small[1]):
+        codec = ENCODERS[fmt][1]
+    src_pix, color = _color(src)
+    ten_bit = fmt == "h265" and "10" in src_pix
+    pix = ("p010le" if codec.endswith("_nvenc") else "yuv420p10le") if ten_bit else "yuv420p"
+
+    n, fps = info.num_frames, info.fps_float
+    ranges = [(max(0, int(a)), min(n, int(b))) for a, b in (keep or [(0, n)])]
+    ranges = [(a, b) for a, b in ranges if b > a]
+    if not ranges:
+        raise ValueError("the cut leaves no frames")
+    total = sum(b - a for a, b in ranges) / fps
+    ext = out.suffix or ".mp4"
+
+    # one input per kept part, each opened with an accurate seek (the same
+    # convention as FrameGrabber), so the parts cut away are never decoded
+    cmd = [_ffbin("ffmpeg"), "-v", "error", "-nostdin", "-y"]
+    graph, joined = [], []
+    for i, (a, b) in enumerate(ranges):
+        skip = 0.0
+        if a > 0:
+            skip = 0.25 / fps
+            cmd += ["-ss", f"{(a - 0.25) / fps:.6f}"]
+        cmd += ["-i", str(src)]
+        count = b - a
+        graph.append(f"[{i}:v:0]fps={info.fps},trim=end_frame={count},setpts=PTS-STARTPTS[v{i}]")
+        joined.append(f"[v{i}]")
+        for k, (index, _) in enumerate(info.audio):
+            graph.append(f"[{i}:{index}]atrim=start={skip:.6f}:duration={count / fps:.6f},"
+                         f"asetpts=PTS-STARTPTS[a{i}_{k}]")
+            joined.append(f"[a{i}_{k}]")
+    nk = len(info.audio)
+    graph.append("".join(joined) + f"concat=n={len(ranges)}:v=1:a={nk}[vj]" + "".join(f"[aj{k}]" for k in range(nk)))
+    picture = [_TURN_FILTER[turn]] if turn else []
+    if box:
+        x, y, bw, bh = box
+        picture.append(f"crop={bw}:{bh}:{x}:{y}")
+    picture.append(f"format={pix}")
+    graph.append("[vj]" + ",".join(picture) + "[vout]")
+    cmd += ["-filter_complex", ";".join(graph), "-map", "[vout]"]
+    for k in range(nk):
+        cmd += ["-map", f"[aj{k}]", f"-c:a:{k}", "aac", f"-b:a:{k}", "192k"]
+    cmd += ["-map_metadata", "0", "-map_chapters", "-1", "-c:v", codec,
+            *encoder_args(codec, quality_value(fmt, quality)), *color]
+    if ext.lower() in _MP4_LIKE:
+        if fmt == "h265":
+            cmd += ["-tag:v", "hvc1"]  # so Apple players open it
+        cmd += ["-movflags", "+faststart"]
+    tmp = Path(tempfile.mkdtemp(prefix=".videocut-", dir=out.parent))
+    try:
+        target = tmp / f"encoded{ext}"
+        _run(cmd + [str(target)], total, progress, 0.0, total, cancel)
+        os.replace(target, out)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    if progress:
+        progress("Exporting", int(total * 1000), int(total * 1000))
+    return out
+
+
 # ---------------------------------------------------------------- the saved cut list
 def sidecar_path(video: str | Path) -> Path:
     video = Path(video)
     return video.with_name(video.name + SIDECAR_SUFFIX)
 
 
-def save_cuts(video: str | Path, n: int, parts) -> Path | None:
-    """Save the parts ([start, end, removed]) next to the video. With no split
-    the file is deleted (there is nothing to remember). Returns the path written."""
+@dataclass
+class SavedCut:
+    parts: list[list]  # [start, end, removed] covering all frames
+    crop: list[int] | None = None  # [x, y, w, h] in the turned picture; None = full frame
+    turn: int = 0  # degrees clockwise
+
+
+def save_cuts(video: str | Path, n: int, parts, crop=None, turn: int = 0) -> Path | None:
+    """Save the parts ([start, end, removed]), crop and turn next to the video.
+    With no split, crop or turn the file is deleted (there is nothing to
+    remember). Returns the path written."""
     path = sidecar_path(video)
     parts = [[int(a), int(b), bool(r)] for a, b, r in parts]
-    if len(parts) <= 1:
+    turn = int(turn) % 360
+    if len(parts) <= 1 and not crop and not turn:
         path.unlink(missing_ok=True)
         return None
-    data = {"version": 1, "video": Path(video).name, "frames": int(n), "parts": parts}
+    data = {"version": 2, "video": Path(video).name, "frames": int(n), "parts": parts,
+            "crop": [int(v) for v in crop] if crop else None, "turn": turn}
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
     os.replace(tmp, path)
     return path
 
 
-def load_cuts(video: str | Path, n: int) -> list[list] | None:
-    """The saved parts for this video, or None (no file, unreadable, or made for
-    a video with a different number of frames)."""
+def load_cuts(video: str | Path, n: int) -> SavedCut | None:
+    """What was saved for this video, or None (no file, unreadable, or made for
+    a video with a different number of frames). Files from before crop and
+    turn (version 1) load with neither."""
     path = sidecar_path(video)
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         parts = [[int(a), int(b), bool(r)] for a, b, r in data["parts"]]
-    except (OSError, ValueError, KeyError, TypeError):
+        crop = data.get("crop")
+        crop = [int(v) for v in crop] if crop else None
+        turn = int(data.get("turn") or 0)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
     if int(data.get("frames", -1)) != int(n) or not parts or parts[0][0] != 0 or parts[-1][1] != n:
         return None
     if any(p[1] != q[0] for p, q in zip(parts, parts[1:])) or all(r for _, _, r in parts):
         return None
-    return parts
+    if turn not in (0, 90, 180, 270) or (crop is not None and (len(crop) != 4 or min(crop[2:]) <= 0)):
+        return None
+    return SavedCut(parts, crop, turn)

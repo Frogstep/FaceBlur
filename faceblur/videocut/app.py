@@ -2,8 +2,10 @@
 
 Workflow: open a video -> mark the parts to keep (split at the playhead and
 remove parts, or cut the start and end: the same tools and keys as FaceBlur's
-cut & crop) -> Export: the kept parts joined into one file, copied without
-re-encoding. The cut list is saved next to the video (<video>.videocut.json).
+cut & crop), and turn or crop the picture if wanted -> Export: the kept parts
+joined into one file. A cut alone is copied without re-encoding; a turned or
+cropped picture is re-encoded. The cuts are saved next to the video
+(<video>.videocut.json).
 """
 
 from __future__ import annotations
@@ -16,20 +18,21 @@ from pathlib import Path
 import numpy as np
 from PySide6.QtCore import QSettings, QSize, Qt, QTimer
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QShortcut
-from PySide6.QtWidgets import (QApplication, QFileDialog, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMainWindow,
-                               QMessageBox, QProgressBar, QPushButton, QSplitter, QToolButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
+                               QMainWindow, QMessageBox, QProgressBar, QPushButton, QSplitter, QToolButton,
+                               QVBoxLayout, QWidget)
 
 from .. import __version__, cutter
 from ..edit import CutList
 from ..gui import i18n
-from ..gui.common import PRIMARY_STYLE, dark_theme, fmt_time, transport_icon, video_filter
+from ..gui.common import ASPECTS, PRIMARY_STYLE, dark_theme, fmt_time, transport_icon, turn_icon, video_filter
 from ..gui.i18n import LANGUAGES, tr, trn
 from ..gui.widgets import Timeline, VideoView
 from ..gui.workers import Player, Task
-from ..video_io import FrameGrabber, VideoInfo, probe
+from ..video_io import FrameGrabber, VideoInfo, fit_crop, probe, turn_crop
 
 HINT = ("Split at the playhead (S) and remove the parts you don't need (Delete), or cut the start and end "
-        "(I / O). Export joins the kept parts without re-encoding.")
+        "(I / O). Crop: drag the corners or edges of the frame. Only cutting is done without re-encoding.")
 HELP = (
     "1. File > Open a video (or drop it on the window).\n\n"
     "2. Mark what to keep: split the timeline at the playhead (S) and remove the parts you don't need "
@@ -40,8 +43,13 @@ HELP = (
     "Without re-encoding a part can only start on a keyframe (the small ticks under the timeline), so "
     "each part starts at the keyframe at or before where you marked it; the frames this adds are shaded "
     "yellow. At the end of a part the last frame or two may be out of order.\n\n"
+    "Turn and crop: Turn left / Turn right turn a video filmed on its side. To crop, drag the corners or "
+    "edges of the frame, drag inside it to move it, or drag outside it to draw a new one; Full frame "
+    "removes the crop. A turned or cropped video can't be copied, so it is re-encoded in the format and "
+    "quality you choose under Export. That takes longer, but every part then starts exactly where you "
+    "marked it.\n\n"
     "Keys: Space play/pause, ←/→ frame, Shift+←/→ one second, Home/End.\n"
-    "The cuts are saved next to the video as .videocut.json, so the video opens with them next time.")
+    "The cuts, turn and crop are saved next to the video as .videocut.json, so the video opens with them next time.")
 
 _WINDOWS: list = []  # keeps the current window alive across language switches
 
@@ -56,6 +64,8 @@ class CutWindow(QMainWindow):
         self.info: VideoInfo | None = None
         self.grabber: FrameGrabber | None = None
         self.cuts: CutList | None = None
+        self.crop: list[int] | None = None  # [x, y, w, h] in the turned picture; None = full frame
+        self.turn = 0  # degrees clockwise
         self.kf: cutter.Keyframes | None = None
         self._kf_set: set[int] = set()  # keyframes as frame numbers
         self.frame = 0
@@ -66,6 +76,7 @@ class CutWindow(QMainWindow):
         self.player: Player | None = None
         self._play_info: VideoInfo | None = None
         self._stage_t0: float | None = None
+        self._default_out: Path | None = None  # the output name chosen for the user (follows copy / re-encode)
         self.dirty = False
 
         self._build_ui()
@@ -85,6 +96,7 @@ class CutWindow(QMainWindow):
         lv.setContentsMargins(6, 6, 6, 6)
         self.view = VideoView()
         self.view.drawing_enabled = False
+        self.view.cropChanged.connect(self._on_crop_changed)
         lv.addWidget(self.view, 1)
         self.timeline = Timeline()
         self.timeline.seek.connect(self.seek)
@@ -114,15 +126,21 @@ class CutWindow(QMainWindow):
         bar.addStretch(1)
         lv.addLayout(bar)
 
+        # two rows: cutting, then turning and cropping the picture
         self.edit_bar = QWidget()
-        eb = QHBoxLayout(self.edit_bar)
-        eb.setContentsMargins(0, 0, 0, 0)
+        rows = QVBoxLayout(self.edit_bar)
+        rows.setContentsMargins(0, 0, 0, 0)
+        rows.setSpacing(4)
+        eb = QHBoxLayout()
+        pb = QHBoxLayout()
+        rows.addLayout(eb)
+        rows.addLayout(pb)
 
-        def ebtn(text, tip, fn):
+        def ebtn(text, tip, fn, row=eb):
             b = QPushButton(tr(text))
             b.setToolTip(tr(tip))
             b.clicked.connect(fn)
-            eb.addWidget(b)
+            row.addWidget(b)
             return b
         ebtn("⇤ Start here", "Cut everything before the playhead (I)", self._cut_in)
         ebtn("End here ⇥", "Cut everything after the playhead (O)", self._cut_out)
@@ -130,12 +148,30 @@ class CutWindow(QMainWindow):
         self.cut_toggle_btn = ebtn("Remove part", "Remove the part under the playhead, or bring it back (Delete)",
                                    self._cut_toggle)
         eb.addSpacing(18)
-        ebtn("Keyframe ⇤", "Go to the keyframe before the playhead (Ctrl+Left): a part that starts there "
-                           "is cut exactly", lambda: self._to_keyframe(-1))
-        ebtn("Keyframe ⇥", "Go to the next keyframe (Ctrl+Right)", lambda: self._to_keyframe(1))
+        self.kf_btns = [
+            ebtn("Keyframe ⇤", "Go to the keyframe before the playhead (Ctrl+Left): a part that starts there "
+                               "is cut exactly", lambda: self._to_keyframe(-1)),
+            ebtn("Keyframe ⇥", "Go to the next keyframe (Ctrl+Right)", lambda: self._to_keyframe(1))]
         eb.addStretch(1)
         self.undo_btn = ebtn("Undo", "Undo (Ctrl+Z)", self._undo_edit)
         self.redo_btn = ebtn("Redo", "Redo (Ctrl+Y)", self._redo_edit)
+        for text, tip, by in (("Turn left", "Turn the video left (90° counterclockwise), e.g. when the camera "
+                                            "filmed on its side", 270),
+                              ("Turn right", "Turn the video right (90° clockwise), e.g. when the camera "
+                                             "filmed on its side", 90)):
+            b = ebtn(text, tip, lambda _=False, by=by: self._turn(by), pb)
+            b.setIcon(turn_icon(clockwise=by == 90, color=b.palette().buttonText().color()))
+            b.setIconSize(QSize(20, 20))
+        pb.addSpacing(18)
+        pb.addWidget(QLabel(tr("Crop")))
+        self.aspect_combo = QComboBox()
+        for label, ar in ASPECTS:
+            self.aspect_combo.addItem(tr(label), ar)
+        self.aspect_combo.setToolTip(tr("Shape of the crop"))
+        self.aspect_combo.currentIndexChanged.connect(self._aspect_changed)
+        pb.addWidget(self.aspect_combo)
+        ebtn("Full frame", "Remove the crop", self._crop_reset, pb)
+        pb.addStretch(1)
         lv.addWidget(self.edit_bar)
 
         self.hint = QLabel(tr(HINT))
@@ -184,11 +220,30 @@ class CutWindow(QMainWindow):
         row.addWidget(self.out_edit, 1)
         row.addWidget(browse)
         gv.addLayout(row)
-        note = QLabel(tr("Same format, size and quality as the original: the video and sound are copied, "
-                         "not re-encoded."))
-        note.setStyleSheet("color: #999;")
-        note.setWordWrap(True)
-        gv.addWidget(note)
+        self.encode_row = QWidget()
+        form = QFormLayout(self.encode_row)
+        form.setContentsMargins(0, 0, 0, 0)
+        self.codec_combo = QComboBox()
+        self.codec_combo.addItem(tr("H.265 (smaller file)"), "h265")
+        self.codec_combo.addItem(tr("H.264 (plays everywhere)"), "h264")
+        self.codec_combo.setToolTip(tr("H.265 needs about half the size for the same picture; "
+                                       "H.264 also plays in every browser and on old devices"))
+        self.quality_combo = QComboBox()
+        for label, q in (("Best", "best"), ("High", "high"), ("Medium", "medium"), ("Small file", "small")):
+            self.quality_combo.addItem(tr(label), q)
+        self.quality_combo.setToolTip(tr("Higher quality makes a bigger file"))
+        settings = QSettings()
+        self.codec_combo.setCurrentIndex(max(0, self.codec_combo.findData(settings.value("format", "h265"))))
+        self.quality_combo.setCurrentIndex(max(0, self.quality_combo.findData(settings.value("quality", "high"))))
+        for w in (self.codec_combo, self.quality_combo):
+            w.currentIndexChanged.connect(self._encode_settings_changed)
+        form.addRow(tr("Format"), self.codec_combo)
+        form.addRow(tr("Quality"), self.quality_combo)
+        gv.addWidget(self.encode_row)
+        self.export_note = QLabel()
+        self.export_note.setStyleSheet("color: #999;")
+        self.export_note.setWordWrap(True)
+        gv.addWidget(self.export_note)
         row = QHBoxLayout()
         self.export_btn = QPushButton(tr("Export  (Ctrl+E)"))
         self.export_btn.setMinimumHeight(40)
@@ -279,7 +334,23 @@ class CutWindow(QMainWindow):
         self.redo_btn.setEnabled(bool(self._redo) and not busy)
         self.reset_btn.setEnabled(ready and not busy and self.cuts is not None and len(self.cuts.parts) > 1)
         self.out_edit.setEnabled(ready and not busy)
+        self.encode_row.setEnabled(not busy)
+        self.encode_row.setVisible(self._encoding())
+        for b in self.kf_btns:  # (a re-encoded export starts each part exactly where it is marked)
+            b.setEnabled(ready and not busy and not self._encoding())
         self.sound_action.setEnabled(ready)
+
+    def _encoding(self) -> bool:
+        """A turned or cropped picture can't be copied: the export re-encodes it."""
+        return self.info is not None and bool(self.crop or self.turn)
+
+    def _shown(self) -> VideoInfo:
+        """The video as the window shows it: turned, not cut or cropped."""
+        return self.info.turned(self.turn)
+
+    def _encode_settings_changed(self, *_) -> None:
+        QSettings().setValue("format", self.codec_combo.currentData())
+        QSettings().setValue("quality", self.quality_combo.currentData())
 
     def _open_in_soundsync(self) -> None:
         """The cut video when it has been exported, else the open one."""
@@ -329,18 +400,30 @@ class CutWindow(QMainWindow):
         self.save_cuts()
         self._stop_player()
         QSettings().setValue("last_dir", str(p.parent))
-        self.info, self.grabber = info, FrameGrabber(info)
+        self.info = info
         self.cuts = CutList(info.num_frames)
+        self.crop, self.turn = None, 0
         saved = cutter.load_cuts(p, info.num_frames)
         if saved:
-            self.cuts.restore(tuple(tuple(x) for x in saved))
+            self.cuts.restore(tuple(tuple(x) for x in saved.parts))
+            self.turn = saved.turn
+            try:
+                c = fit_crop(saved.crop, self._shown().width, self._shown().height)
+            except ValueError:  # (too small: a broken file)
+                c = None
+            self.crop = list(c) if c else None
+        self.grabber = FrameGrabber(self._shown())
+        self._reset_aspect()
+        self.view.set_crop_mode(True)
+        self.view.set_crop(self.crop)
         self._undo.clear()
         self._redo.clear()
         self.dirty = False
         self.kf = None
         self.frame = 0
         self.setWindowTitle(f"VideoCut – {p.name}")
-        self.out_edit.setText(str(cutter.default_output(p)))
+        self._default_out = cutter.default_output(p, self._encoding())
+        self.out_edit.setText(str(self._default_out))
         self.show_btn.setVisible(False)
         self.status.setText(tr("The cuts saved for this video were restored.") if saved else "")
         self.timeline.set_length(info.num_frames, info.fps_float)
@@ -375,27 +458,46 @@ class CutWindow(QMainWindow):
         if self.info is None or not self.dirty:
             return
         try:
-            cutter.save_cuts(self.info.path, self.info.num_frames, self.cuts.parts)
+            cutter.save_cuts(self.info.path, self.info.num_frames, self.cuts.parts, self.crop, self.turn)
             self.dirty = False
         except OSError as e:  # e.g. a read-only folder: the cuts just aren't remembered
             self.status.setText(tr("Could not save the cuts: {e}", e=e))
 
+    def _state(self):
+        return self.cuts.state(), tuple(self.crop) if self.crop else None, self.turn
+
+    def _restore(self, state) -> None:
+        parts, crop, turn = state
+        self.cuts.restore(parts)
+        self.crop, self.turn = (list(crop) if crop else None), turn
+
     def _change(self, fn) -> None:
-        """Run fn(), which changes the cuts and returns True when it did, with undo."""
+        """Run fn(), which changes the cuts, crop or turn and returns True when it
+        did, with undo."""
         if self.cuts is None or self.task is not None:
             return
-        before = self.cuts.state()
+        before = self._state()
         if not fn():
             return
         self._undo.append(before)
         del self._undo[:-200]
         self._redo.clear()
-        self._changed()
+        self._changed(before)
 
-    def _changed(self) -> None:
+    def _changed(self, before=None) -> None:
+        """After a change (before: the state it was made from, when known)."""
         self.dirty = True
         self._save_timer.start()
         self._play_info = None
+        if before is None or before[2] != self.turn:
+            self._stop_player()
+            self.grabber = FrameGrabber(self._shown())
+        self.view.set_crop(self.crop)
+        # the output's extension follows the export (copy or re-encode) while it is the default name
+        new_default = cutter.default_output(self.info.path, self._encoding())
+        if Path(self.out_edit.text().strip()) == self._default_out:
+            self.out_edit.setText(str(new_default))
+        self._default_out = new_default
         self.timeline.set_parts(self.cuts.parts)
         self._update_summary()
         self._set_enabled()
@@ -425,19 +527,71 @@ class CutWindow(QMainWindow):
     def _undo_edit(self) -> None:
         if self.cuts is None or not self._undo or self.task is not None:
             return
-        self._redo.append(self.cuts.state())
-        self.cuts.restore(self._undo.pop())
+        self._redo.append(self._state())
+        self._restore(self._undo.pop())
         self._changed()
 
     def _redo_edit(self) -> None:
         if self.cuts is None or not self._redo or self.task is not None:
             return
-        self._undo.append(self.cuts.state())
-        self.cuts.restore(self._redo.pop())
+        self._undo.append(self._state())
+        self._restore(self._redo.pop())
         self._changed()
 
+    # ============================================================ turn and crop
+    def _turn(self, by: int) -> None:
+        """Turn the video `by` degrees clockwise; the crop turns with it."""
+        if self.info is None:
+            return
+
+        def apply():
+            shown = self._shown()
+            self.crop = turn_crop(self.crop, by, shown.width, shown.height)
+            self.turn = (self.turn + by) % 360
+            return True
+        self._change(apply)
+
+    def _on_crop_changed(self, rect) -> None:
+        if self.info is None:
+            return
+
+        def apply():
+            shown = self._shown()
+            try:
+                c = fit_crop(rect, shown.width, shown.height)
+            except ValueError:  # too small
+                return False
+            new = list(c) if c else None
+            if new == self.crop:
+                return False
+            self.crop = new
+            return True
+        self._change(apply)
+        self.view.set_crop(self.crop)  # rounded, or back to before when nothing changed
+
+    def _aspect_changed(self, *_) -> None:
+        ar = self.aspect_combo.currentData() or None
+        self.view.crop_aspect = ar
+        if ar is None or self.info is None:
+            self.view.update()
+            return
+        # the largest crop of this shape inside the current one, centred
+        x, y, w, h = self.view.crop_rect()
+        nw, nh = (h * ar, h) if w / h > ar else (w, w / ar)
+        self._on_crop_changed((x + (w - nw) / 2, y + (h - nh) / 2, nw, nh))
+
+    def _reset_aspect(self) -> None:
+        self.aspect_combo.blockSignals(True)
+        self.aspect_combo.setCurrentIndex(0)
+        self.aspect_combo.blockSignals(False)
+        self.view.crop_aspect = None
+
+    def _crop_reset(self) -> None:
+        self._reset_aspect()
+        self._on_crop_changed(None)
+
     def _to_keyframe(self, d: int) -> None:
-        if self.info is None or self.kf is None:
+        if self.info is None or self.kf is None or self._encoding():
             return
         frames = self.timeline.keyframes
         if d < 0:
@@ -449,6 +603,8 @@ class CutWindow(QMainWindow):
         self.seek(target)
 
     def _update_summary(self) -> None:
+        self.export_note.setText(tr("Same format, size and quality as the original: the video and sound are "
+                                    "copied, not re-encoded."))
         if self.info is None:
             self.summary.setText("–")
             return
@@ -460,7 +616,19 @@ class CutWindow(QMainWindow):
                       total=total, parts=trn(len(keep), "{n} part", "{n} parts"))
         else:
             text = tr("The whole video ({total}). Split it and remove the parts you don't need.", total=total)
-        if self.kf is None:
+        if self._encoding():
+            w, h = cutter.encoded_size(info, self.turn, self.crop)
+            what = [tr("turned left") if self.turn == 270 else tr("turned right") if self.turn == 90
+                    else tr("turned upside down")] if self.turn else []
+            if self.crop:
+                what.append(tr("cropped"))
+            text += "\n" + tr("Picture: {what}, {w} × {h}.", what=", ".join(what), w=w, h=h)
+            self._kf_set = set()  # every part starts exactly where it is marked
+            self.timeline.set_keyframes([])
+            self.export_note.setText(tr("The picture is turned or cropped, so the video is re-encoded in this "
+                                        "format and quality (slower than a copy). Every part starts exactly "
+                                        "where it is marked."))
+        elif self.kf is None:
             text += "\n" + tr("Reading the keyframes…")
             self._kf_set = set()
             self.timeline.set_keyframes([])
@@ -514,7 +682,8 @@ class CutWindow(QMainWindow):
         if self.info is None:
             return
         keep = self.cuts.keep()  # play the kept parts, skipping what is cut
-        info = self._play_info = self.info.with_edit(keep) if keep else self.info
+        shown = self._shown()
+        info = self._play_info = shown.with_edit(keep) if keep else shown
         start = info.from_source(self.frame, after=True)
         if start is None or start >= info.num_frames - 1:
             start = 0
@@ -549,10 +718,13 @@ class CutWindow(QMainWindow):
     def _browse_output(self) -> None:
         if self.info is None:
             return
-        cur = self.out_edit.text() or str(cutter.default_output(self.info.path))
-        ext = self.info.path.suffix or ".mp4"
-        path, _ = QFileDialog.getSaveFileName(self, tr("Output file"), cur,
-                                              f"{tr('Same format as the original')} (*{ext})")
+        cur = self.out_edit.text() or str(self._default_out)
+        ext = self._default_out.suffix
+        if self._encoding():
+            filt = f"{tr('Videos')} ({' '.join('*' + e for e in cutter.ENCODED_EXTS)})"
+        else:
+            filt = f"{tr('Same format as the original')} (*{ext})"
+        path, _ = QFileDialog.getSaveFileName(self, tr("Output file"), cur, filt)
         if path:
             if not Path(path).suffix:
                 path += ext
@@ -566,12 +738,17 @@ class CutWindow(QMainWindow):
             QMessageBox.information(self, tr("Export"), tr("Choose an output file first."))
             return
         out = Path(text)
+        encoding = self._encoding()
         if not out.suffix:
-            out = out.with_suffix(self.info.path.suffix or ".mp4")
+            out = out.with_suffix(self._default_out.suffix)
         if out.resolve() == self.info.path.resolve():
             QMessageBox.warning(self, tr("Export"), tr("The output must be a different file from the original video."))
             return
-        if out.suffix.lower() != self.info.path.suffix.lower():
+        if encoding and out.suffix.lower() not in cutter.ENCODED_EXTS:
+            QMessageBox.warning(self, tr("Export"), tr("A re-encoded video can be saved as {exts}.",
+                                                       exts=", ".join(cutter.ENCODED_EXTS)))
+            return
+        if not encoding and out.suffix.lower() != self.info.path.suffix.lower():
             QMessageBox.warning(self, tr("Export"), tr("The output must have the same format as the original ({ext}): "
                                                        "the video is copied, not converted.",
                                                        ext=self.info.path.suffix))
@@ -586,7 +763,13 @@ class CutWindow(QMainWindow):
         self.save_cuts()
         self._stop_player()
         info, keep, kf = self.info, self.cuts.keep(), self.kf
-        self.task = Task(lambda progress, cancel: cutter.export(info, keep, out, kf, progress, cancel), self)
+        if encoding:
+            turn, crop = self.turn, self.crop
+            fmt, quality = self.codec_combo.currentData(), self.quality_combo.currentData()
+            self.task = Task(lambda progress, cancel: cutter.export_encoded(
+                info, keep, out, turn, crop, fmt, quality, progress=progress, cancel=cancel), self)
+        else:
+            self.task = Task(lambda progress, cancel: cutter.export(info, keep, out, kf, progress, cancel), self)
         self.task.progress.connect(self._on_progress)
         self.task.done.connect(self._on_export_done)
         self.task.failed.connect(self._on_failed)
